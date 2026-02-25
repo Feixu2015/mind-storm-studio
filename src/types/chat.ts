@@ -1,0 +1,39 @@
+export interface Message {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ConversationNode {
+  id: string;
+  parentId: string | null;
+  title: string;
+  messages: Message[];
+  children: string[]; // child node IDs
+}
+
+export interface ChatTree {
+  nodes: Record<string, ConversationNode>;
+  rootId: string;
+  activeNodeId: string;
+}
+
+export function generateId(): string {
+  return crypto.randomUUID();
+}
+
+export function createRootNode(): ConversationNode {
+  return {
+    id: generateId(),
+    parentId: null,
+    title: "主对话",
+    messages: [],
+    children: [],
+  };
+}
+
+export function summarizeTitle(text: string, maxLen = 20): string {
+  const clean = text.replace(/\n/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  return clean.slice(0, maxLen) + "…";
+}
