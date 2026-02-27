@@ -14,7 +14,101 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      conversation_nodes: {
+        Row: {
+          conversation_id: string
+          created_at: string
+          id: string
+          parent_node_id: string | null
+          title: string
+        }
+        Insert: {
+          conversation_id: string
+          created_at?: string
+          id?: string
+          parent_node_id?: string | null
+          title?: string
+        }
+        Update: {
+          conversation_id?: string
+          created_at?: string
+          id?: string
+          parent_node_id?: string | null
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversation_nodes_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversation_nodes_parent_node_id_fkey"
+            columns: ["parent_node_id"]
+            isOneToOne: false
+            referencedRelation: "conversation_nodes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      conversations: {
+        Row: {
+          created_at: string
+          id: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          title?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      messages: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          node_id: string
+          role: string
+          sort_order: number
+        }
+        Insert: {
+          content?: string
+          created_at?: string
+          id?: string
+          node_id: string
+          role: string
+          sort_order?: number
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          node_id?: string
+          role?: string
+          sort_order?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "messages_node_id_fkey"
+            columns: ["node_id"]
+            isOneToOne: false
+            referencedRelation: "conversation_nodes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never

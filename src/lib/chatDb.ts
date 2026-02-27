@@ -1,0 +1,252 @@
+import { supabase } from "@/integrations/supabase/client";
+import { ChatTree, ConversationNode, Message } from "@/types/chat";
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Load all conversation summaries
+export async function loadConversations(): Promise<ConversationSummary[]> {
+  const { data, error } = await supabase
+    .from("conversations")
+    .select("id, title, created_at, updated_at")
+    .order("updated_at", { ascending: false });
+
+  if (error) throw error;
+  return (data || []).map((c) => ({
+    id: c.id,
+    title: c.title,
+    createdAt: c.created_at,
+    updatedAt: c.updated_at,
+  }));
+}
+
+// Load a full conversation tree
+export async function loadConversationTree(conversationId: string): Promise<ChatTree> {
+  const [nodesRes, msgsRes] = await Promise.all([
+    supabase
+      .from("conversation_nodes")
+      .select("*")
+      .eq("conversation_id", conversationId),
+    supabase
+      .from("messages")
+      .select("*")
+      .in(
+        "node_id",
+        // We'll filter after
+        []
+      ),
+  ]);
+
+  // Actually load nodes first, then messages
+  if (nodesRes.error) throw nodesRes.error;
+  const dbNodes = nodesRes.data || [];
+  if (dbNodes.length === 0) throw new Error("No nodes found");
+
+  const nodeIds = dbNodes.map((n) => n.id);
+  const { data: dbMsgs, error: msgsErr } = await supabase
+    .from("messages")
+    .select("*")
+    .in("node_id", nodeIds)
+    .order("sort_order", { ascending: true });
+
+  if (msgsErr) throw msgsErr;
+
+  // Build message map by node
+  const msgsByNode: Record<string, Message[]> = {};
+  for (const m of dbMsgs || []) {
+    if (!msgsByNode[m.node_id]) msgsByNode[m.node_id] = [];
+    msgsByNode[m.node_id].push({
+      id: m.id,
+      role: m.role as "user" | "assistant",
+      content: m.content,
+    });
+  }
+
+  // Build tree nodes
+  const nodes: Record<string, ConversationNode> = {};
+  let rootId = "";
+
+  for (const n of dbNodes) {
+    nodes[n.id] = {
+      id: n.id,
+      parentId: n.parent_node_id,
+      title: n.title,
+      messages: msgsByNode[n.id] || [],
+      children: [],
+    };
+    if (!n.parent_node_id) rootId = n.id;
+  }
+
+  // Wire children
+  for (const n of dbNodes) {
+    if (n.parent_node_id && nodes[n.parent_node_id]) {
+      nodes[n.parent_node_id].children.push(n.id);
+    }
+  }
+
+  return { nodes, rootId, activeNodeId: rootId };
+}
+
+// Create a new conversation with root node
+export async function createConversation(title = "新对话"): Promise<{ conversationId: string; rootNodeId: string }> {
+  const { data: conv, error: convErr } = await supabase
+    .from("conversations")
+    .insert({ title })
+    .select("id")
+    .single();
+
+  if (convErr) throw convErr;
+
+  const { data: node, error: nodeErr } = await supabase
+    .from("conversation_nodes")
+    .insert({
+      conversation_id: conv.id,
+      title: "主对话",
+      parent_node_id: null,
+    })
+    .select("id")
+    .single();
+
+  if (nodeErr) throw nodeErr;
+
+  return { conversationId: conv.id, rootNodeId: node.id };
+}
+
+// Update conversation title
+export async function updateConversationTitle(id: string, title: string) {
+  await supabase
+    .from("conversations")
+    .update({ title, updated_at: new Date().toISOString() })
+    .eq("id", id);
+}
+
+// Delete a conversation
+export async function deleteConversation(id: string) {
+  await supabase.from("conversations").delete().eq("id", id);
+}
+
+// Create a branch node
+export async function createBranchNode(
+  conversationId: string,
+  parentNodeId: string,
+  title: string,
+  messages: Message[]
+): Promise<string> {
+  const { data: node, error: nodeErr } = await supabase
+    .from("conversation_nodes")
+    .insert({
+      conversation_id: conversationId,
+      parent_node_id: parentNodeId,
+      title,
+    })
+    .select("id")
+    .single();
+
+  if (nodeErr) throw nodeErr;
+
+  if (messages.length > 0) {
+    const rows = messages.map((m, i) => ({
+      node_id: node.id,
+      role: m.role,
+      content: m.content,
+      sort_order: i,
+    }));
+    await supabase.from("messages").insert(rows);
+  }
+
+  // Touch conversation updated_at
+  await supabase
+    .from("conversations")
+    .update({ updated_at: new Date().toISOString() })
+    .eq("id", conversationId);
+
+  return node.id;
+}
+
+// Save a message to a node
+export async function saveMessage(
+  nodeId: string,
+  message: Message,
+  sortOrder: number
+) {
+  await supabase.from("messages").insert({
+    id: message.id,
+    node_id: nodeId,
+    role: message.role,
+    content: message.content,
+    sort_order: sortOrder,
+  });
+}
+
+// Update message content (for streaming)
+export async function updateMessageContent(messageId: string, content: string) {
+  await supabase.from("messages").update({ content }).eq("id", messageId);
+}
+
+// Update node title
+export async function updateNodeTitle(nodeId: string, title: string) {
+  await supabase
+    .from("conversation_nodes")
+    .update({ title })
+    .eq("id", nodeId);
+}
+
+// Global search across all conversations
+export async function globalSearch(query: string): Promise<{
+  conversations: ConversationSummary[];
+  nodeMatches: { nodeId: string; conversationId: string; nodeTitle: string; conversationTitle: string }[];
+}> {
+  const q = `%${query}%`;
+
+  const [convRes, nodeRes, msgRes] = await Promise.all([
+    supabase.from("conversations").select("id, title, created_at, updated_at").ilike("title", q),
+    supabase.from("conversation_nodes").select("id, conversation_id, title").ilike("title", q),
+    supabase.from("messages").select("node_id, content").ilike("content", q),
+  ]);
+
+  const conversations = (convRes.data || []).map((c) => ({
+    id: c.id,
+    title: c.title,
+    createdAt: c.created_at,
+    updatedAt: c.updated_at,
+  }));
+
+  // Collect matched node IDs from both node title and message content
+  const matchedNodeIds = new Set<string>();
+  for (const n of nodeRes.data || []) matchedNodeIds.add(n.id);
+  for (const m of msgRes.data || []) matchedNodeIds.add(m.node_id);
+
+  // Load node details for message matches
+  const allNodeIds = [...matchedNodeIds];
+  let nodeMatches: { nodeId: string; conversationId: string; nodeTitle: string; conversationTitle: string }[] = [];
+
+  if (allNodeIds.length > 0) {
+    const { data: nodes } = await supabase
+      .from("conversation_nodes")
+      .select("id, conversation_id, title")
+      .in("id", allNodeIds);
+
+    if (nodes) {
+      const convIds = [...new Set(nodes.map((n) => n.conversation_id))];
+      const { data: convs } = await supabase
+        .from("conversations")
+        .select("id, title")
+        .in("id", convIds);
+
+      const convMap = Object.fromEntries((convs || []).map((c) => [c.id, c.title]));
+
+      nodeMatches = nodes.map((n) => ({
+        nodeId: n.id,
+        conversationId: n.conversation_id,
+        nodeTitle: n.title,
+        conversationTitle: convMap[n.conversation_id] || "未知",
+      }));
+    }
+  }
+
+  return { conversations, nodeMatches };
+}

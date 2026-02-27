@@ -1,96 +1,188 @@
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import {
   ChatTree,
   ConversationNode,
   Message,
   generateId,
-  createRootNode,
   summarizeTitle,
 } from "@/types/chat";
 import { toast } from "@/hooks/use-toast";
+import * as db from "@/lib/chatDb";
+import type { ConversationSummary } from "@/lib/chatDb";
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
 
 export function useChatTree() {
-  const [tree, setTree] = useState<ChatTree>(() => {
-    const root = createRootNode();
-    return {
-      nodes: { [root.id]: root },
-      rootId: root.id,
-      activeNodeId: root.id,
-    };
-  });
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [tree, setTree] = useState<ChatTree | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingTree, setIsLoadingTree] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  const activeNode = tree.nodes[tree.activeNodeId];
+  const activeNode = tree ? tree.nodes[tree.activeNodeId] : null;
+
+  // Load conversation list on mount
+  useEffect(() => {
+    db.loadConversations().then(setConversations).catch(console.error);
+  }, []);
+
+  // Load a conversation tree
+  const selectConversation = useCallback(async (id: string) => {
+    setIsLoadingTree(true);
+    try {
+      const loaded = await db.loadConversationTree(id);
+      setTree(loaded);
+      setActiveConversationId(id);
+    } catch (e) {
+      console.error("Failed to load conversation:", e);
+      toast({ title: "加载失败", variant: "destructive" });
+    } finally {
+      setIsLoadingTree(false);
+    }
+  }, []);
+
+  // Create new conversation
+  const createNewConversation = useCallback(async () => {
+    try {
+      const { conversationId, rootNodeId } = await db.createConversation();
+      const newConv: ConversationSummary = {
+        id: conversationId,
+        title: "新对话",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setConversations((prev) => [newConv, ...prev]);
+
+      const rootNode: ConversationNode = {
+        id: rootNodeId,
+        parentId: null,
+        title: "主对话",
+        messages: [],
+        children: [],
+      };
+      setTree({
+        nodes: { [rootNodeId]: rootNode },
+        rootId: rootNodeId,
+        activeNodeId: rootNodeId,
+      });
+      setActiveConversationId(conversationId);
+    } catch (e) {
+      console.error("Failed to create conversation:", e);
+      toast({ title: "创建失败", variant: "destructive" });
+    }
+  }, []);
+
+  // Delete conversation
+  const deleteConversation = useCallback(async (id: string) => {
+    try {
+      await db.deleteConversation(id);
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (activeConversationId === id) {
+        setTree(null);
+        setActiveConversationId(null);
+      }
+    } catch (e) {
+      console.error("Failed to delete:", e);
+    }
+  }, [activeConversationId]);
 
   const setActiveNode = useCallback((nodeId: string) => {
-    setTree((prev) => ({ ...prev, activeNodeId: nodeId }));
+    setTree((prev) => prev ? { ...prev, activeNodeId: nodeId } : prev);
   }, []);
 
   const createBranch = useCallback(
-    (fromNodeId: string, fromMessageIndex?: number) => {
-      const newNode: ConversationNode = {
-        id: generateId(),
-        parentId: fromNodeId,
-        title: "新分支",
-        messages:
-          fromMessageIndex !== undefined
-            ? tree.nodes[fromNodeId].messages.slice(0, fromMessageIndex + 1)
-            : [],
-        children: [],
-      };
+    async (fromNodeId: string, fromMessageIndex?: number) => {
+      if (!tree || !activeConversationId) return "";
 
-      setTree((prev) => ({
-        ...prev,
-        nodes: {
-          ...prev.nodes,
-          [fromNodeId]: {
-            ...prev.nodes[fromNodeId],
-            children: [...prev.nodes[fromNodeId].children, newNode.id],
-          },
-          [newNode.id]: newNode,
-        },
-        activeNodeId: newNode.id,
-      }));
+      const parentMessages =
+        fromMessageIndex !== undefined
+          ? tree.nodes[fromNodeId].messages.slice(0, fromMessageIndex + 1)
+          : [];
 
-      return newNode.id;
+      try {
+        const newNodeId = await db.createBranchNode(
+          activeConversationId,
+          fromNodeId,
+          "新分支",
+          parentMessages
+        );
+
+        const newNode: ConversationNode = {
+          id: newNodeId,
+          parentId: fromNodeId,
+          title: "新分支",
+          messages: parentMessages.map((m) => ({ ...m, id: generateId() })),
+          children: [],
+        };
+
+        setTree((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            nodes: {
+              ...prev.nodes,
+              [fromNodeId]: {
+                ...prev.nodes[fromNodeId],
+                children: [...prev.nodes[fromNodeId].children, newNodeId],
+              },
+              [newNodeId]: newNode,
+            },
+            activeNodeId: newNodeId,
+          };
+        });
+
+        return newNodeId;
+      } catch (e) {
+        console.error("Failed to create branch:", e);
+        toast({ title: "创建分支失败", variant: "destructive" });
+        return "";
+      }
     },
-    [tree.nodes]
+    [tree, activeConversationId]
   );
 
   const sendMessage = useCallback(
     async (content: string) => {
-      if (isLoading) return;
+      if (isLoading || !tree || !activeConversationId) return;
 
-      const userMsg: Message = {
-        id: generateId(),
-        role: "user",
-        content,
-      };
+      const userMsg: Message = { id: generateId(), role: "user", content };
+      const currentNodeId = tree.activeNodeId;
+      const currentNode = tree.nodes[currentNodeId];
+      const isFirstMessage = currentNode.messages.length === 0;
+      const newTitle = isFirstMessage ? summarizeTitle(content) : currentNode.title;
 
-      // Update node with user message and title
+      // Update local state
       setTree((prev) => {
-        const node = prev.nodes[prev.activeNodeId];
-        const isFirstMessage = node.messages.length === 0;
+        if (!prev) return prev;
+        const node = prev.nodes[currentNodeId];
         return {
           ...prev,
           nodes: {
             ...prev.nodes,
-            [prev.activeNodeId]: {
+            [currentNodeId]: {
               ...node,
-              title: isFirstMessage ? summarizeTitle(content) : node.title,
+              title: newTitle,
               messages: [...node.messages, userMsg],
             },
           },
         };
       });
 
+      // Persist user message
+      const sortOrder = currentNode.messages.length;
+      db.saveMessage(currentNodeId, userMsg, sortOrder).catch(console.error);
+
+      if (isFirstMessage) {
+        db.updateNodeTitle(currentNodeId, newTitle).catch(console.error);
+        db.updateConversationTitle(activeConversationId, newTitle).catch(console.error);
+        setConversations((prev) =>
+          prev.map((c) => (c.id === activeConversationId ? { ...c, title: newTitle } : c))
+        );
+      }
+
       setIsLoading(true);
 
-      // Gather messages for context (include parent chain)
-      const currentNode = tree.nodes[tree.activeNodeId];
       const allMessages = [...currentNode.messages, userMsg].map((m) => ({
         role: m.role,
         content: m.content,
@@ -114,7 +206,6 @@ export function useChatTree() {
           const errData = await resp.json().catch(() => ({}));
           throw new Error(errData.error || `HTTP ${resp.status}`);
         }
-
         if (!resp.body) throw new Error("No response body");
 
         const reader = resp.body.getReader();
@@ -123,20 +214,22 @@ export function useChatTree() {
         let assistantContent = "";
         const assistantId = generateId();
 
-        // Add empty assistant message
-        setTree((prev) => ({
-          ...prev,
-          nodes: {
-            ...prev.nodes,
-            [prev.activeNodeId]: {
-              ...prev.nodes[prev.activeNodeId],
-              messages: [
-                ...prev.nodes[prev.activeNodeId].messages,
-                { id: assistantId, role: "assistant", content: "" },
-              ],
+        setTree((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            nodes: {
+              ...prev.nodes,
+              [currentNodeId]: {
+                ...prev.nodes[currentNodeId],
+                messages: [
+                  ...prev.nodes[currentNodeId].messages,
+                  { id: assistantId, role: "assistant", content: "" },
+                ],
+              },
             },
-          },
-        }));
+          };
+        });
 
         let streamDone = false;
         while (!streamDone) {
@@ -148,16 +241,12 @@ export function useChatTree() {
           while ((newlineIndex = textBuffer.indexOf("\n")) !== -1) {
             let line = textBuffer.slice(0, newlineIndex);
             textBuffer = textBuffer.slice(newlineIndex + 1);
-
             if (line.endsWith("\r")) line = line.slice(0, -1);
             if (line.startsWith(":") || line.trim() === "") continue;
             if (!line.startsWith("data: ")) continue;
 
             const jsonStr = line.slice(6).trim();
-            if (jsonStr === "[DONE]") {
-              streamDone = true;
-              break;
-            }
+            if (jsonStr === "[DONE]") { streamDone = true; break; }
 
             try {
               const parsed = JSON.parse(jsonStr);
@@ -166,17 +255,16 @@ export function useChatTree() {
                 assistantContent += delta;
                 const captured = assistantContent;
                 setTree((prev) => {
-                  const node = prev.nodes[prev.activeNodeId];
+                  if (!prev) return prev;
+                  const node = prev.nodes[currentNodeId];
                   return {
                     ...prev,
                     nodes: {
                       ...prev.nodes,
-                      [prev.activeNodeId]: {
+                      [currentNodeId]: {
                         ...node,
                         messages: node.messages.map((m) =>
-                          m.id === assistantId
-                            ? { ...m, content: captured }
-                            : m
+                          m.id === assistantId ? { ...m, content: captured } : m
                         ),
                       },
                     },
@@ -189,21 +277,21 @@ export function useChatTree() {
             }
           }
         }
+
+        // Persist assistant message
+        const assistantMsg: Message = { id: assistantId, role: "assistant", content: assistantContent };
+        db.saveMessage(currentNodeId, assistantMsg, sortOrder + 1).catch(console.error);
       } catch (e: any) {
         if (e.name !== "AbortError") {
           console.error("Chat error:", e);
-          toast({
-            title: "发送失败",
-            description: e.message || "请稍后重试",
-            variant: "destructive",
-          });
+          toast({ title: "发送失败", description: e.message, variant: "destructive" });
         }
       } finally {
         setIsLoading(false);
         abortRef.current = null;
       }
     },
-    [tree, isLoading]
+    [tree, isLoading, activeConversationId]
   );
 
   const stopGeneration = useCallback(() => {
@@ -212,9 +300,15 @@ export function useChatTree() {
   }, []);
 
   return {
+    conversations,
+    activeConversationId,
     tree,
     activeNode,
     isLoading,
+    isLoadingTree,
+    selectConversation,
+    createNewConversation,
+    deleteConversation,
     setActiveNode,
     createBranch,
     sendMessage,
