@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { PanelLeftClose, PanelLeftOpen, GitBranch } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2 } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
 import ConversationList from "@/components/chat/ConversationList";
 import TreeView from "@/components/chat/TreeView";
 import ChatPanel from "@/components/chat/ChatPanel";
+import TrashPanel from "@/components/chat/TrashPanel";
 
 const Index = () => {
   const {
@@ -17,6 +18,10 @@ const Index = () => {
     selectConversation,
     createNewConversation,
     deleteConversation,
+    renameConversation,
+    renameNode,
+    softDeleteNode,
+    refreshTree,
     setActiveNode,
     createBranch,
     sendMessage,
@@ -24,7 +29,7 @@ const Index = () => {
   } = useChatTree();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sidebarTab, setSidebarTab] = useState<"conversations" | "tree">("conversations");
+  const [sidebarTab, setSidebarTab] = useState<"conversations" | "tree" | "trash">("conversations");
 
   const handleBranch = (messageIndex: number) => {
     if (tree) createBranch(tree.activeNodeId, messageIndex);
@@ -77,6 +82,17 @@ const Index = () => {
             >
               分支树
             </button>
+            <button
+              onClick={() => setSidebarTab("trash")}
+              className={`flex-1 text-xs py-2 font-medium transition-colors ${
+                sidebarTab === "trash"
+                  ? "text-primary border-b-2 border-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Trash2 className="w-3 h-3 inline-block mr-1" />
+              回收站
+            </button>
           </div>
 
           <div className="flex-1 min-h-0">
@@ -90,14 +106,19 @@ const Index = () => {
                 }}
                 onCreate={createNewConversation}
                 onDelete={deleteConversation}
+                onRename={renameConversation}
                 onSelectNode={handleSelectNode}
               />
-            ) : tree ? (
+            ) : sidebarTab === "tree" && tree ? (
               <TreeView
                 tree={tree}
                 activeNodeId={tree.activeNodeId}
                 onSelectNode={setActiveNode}
+                onRenameNode={renameNode}
+                onDeleteNode={softDeleteNode}
               />
+            ) : sidebarTab === "trash" ? (
+              <TrashPanel onRestore={refreshTree} />
             ) : null}
           </div>
         </div>
@@ -105,7 +126,6 @@ const Index = () => {
 
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top bar */}
         <div className="h-11 border-b border-border flex items-center px-3 gap-2 shrink-0">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -118,7 +138,6 @@ const Index = () => {
           </span>
         </div>
 
-        {/* Content */}
         <div className="flex-1 min-h-0">
           {isLoadingTree ? (
             <div className="flex items-center justify-center h-full text-muted-foreground">

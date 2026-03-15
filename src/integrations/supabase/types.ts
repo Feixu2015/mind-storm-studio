@@ -18,6 +18,7 @@ export type Database = {
         Row: {
           conversation_id: string
           created_at: string
+          deleted_at: string | null
           id: string
           parent_node_id: string | null
           title: string
@@ -25,6 +26,7 @@ export type Database = {
         Insert: {
           conversation_id: string
           created_at?: string
+          deleted_at?: string | null
           id?: string
           parent_node_id?: string | null
           title?: string
@@ -32,6 +34,7 @@ export type Database = {
         Update: {
           conversation_id?: string
           created_at?: string
+          deleted_at?: string | null
           id?: string
           parent_node_id?: string | null
           title?: string

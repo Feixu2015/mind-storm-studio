@@ -22,12 +22,10 @@ export function useChatTree() {
 
   const activeNode = tree ? tree.nodes[tree.activeNodeId] : null;
 
-  // Load conversation list on mount
   useEffect(() => {
     db.loadConversations().then(setConversations).catch(console.error);
   }, []);
 
-  // Load a conversation tree
   const selectConversation = useCallback(async (id: string) => {
     setIsLoadingTree(true);
     try {
@@ -42,7 +40,6 @@ export function useChatTree() {
     }
   }, []);
 
-  // Create new conversation
   const createNewConversation = useCallback(async () => {
     try {
       const { conversationId, rootNodeId } = await db.createConversation();
@@ -73,7 +70,6 @@ export function useChatTree() {
     }
   }, []);
 
-  // Delete conversation
   const deleteConversation = useCallback(async (id: string) => {
     try {
       await db.deleteConversation(id);
@@ -86,6 +82,73 @@ export function useChatTree() {
       console.error("Failed to delete:", e);
     }
   }, [activeConversationId]);
+
+  const renameConversation = useCallback(async (id: string, newTitle: string) => {
+    try {
+      await db.updateConversationTitle(id, newTitle);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, title: newTitle } : c))
+      );
+    } catch (e) {
+      console.error("Failed to rename:", e);
+    }
+  }, []);
+
+  const renameNode = useCallback(async (nodeId: string, newTitle: string) => {
+    try {
+      await db.updateNodeTitle(nodeId, newTitle);
+      setTree((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          nodes: {
+            ...prev.nodes,
+            [nodeId]: { ...prev.nodes[nodeId], title: newTitle },
+          },
+        };
+      });
+    } catch (e) {
+      console.error("Failed to rename node:", e);
+    }
+  }, []);
+
+  const softDeleteNode = useCallback(async (nodeId: string) => {
+    if (!tree) return;
+    // Don't delete root
+    if (nodeId === tree.rootId) return;
+
+    try {
+      await db.softDeleteNode(nodeId);
+      // Reload tree to get clean state
+      if (activeConversationId) {
+        const loaded = await db.loadConversationTree(activeConversationId);
+        // If active node was deleted, go to root
+        if (!loaded.nodes[tree.activeNodeId]) {
+          loaded.activeNodeId = loaded.rootId;
+        } else {
+          loaded.activeNodeId = tree.activeNodeId;
+        }
+        setTree(loaded);
+      }
+      toast({ title: "分支已移入回收站" });
+    } catch (e) {
+      console.error("Failed to delete node:", e);
+      toast({ title: "删除失败", variant: "destructive" });
+    }
+  }, [tree, activeConversationId]);
+
+  const refreshTree = useCallback(async () => {
+    if (!activeConversationId) return;
+    try {
+      const loaded = await db.loadConversationTree(activeConversationId);
+      if (tree) {
+        loaded.activeNodeId = loaded.nodes[tree.activeNodeId] ? tree.activeNodeId : loaded.rootId;
+      }
+      setTree(loaded);
+    } catch (e) {
+      console.error("Failed to refresh tree:", e);
+    }
+  }, [activeConversationId, tree]);
 
   const setActiveNode = useCallback((nodeId: string) => {
     setTree((prev) => prev ? { ...prev, activeNodeId: nodeId } : prev);
@@ -152,7 +215,6 @@ export function useChatTree() {
       const isFirstMessage = currentNode.messages.length === 0;
       const newTitle = isFirstMessage ? summarizeTitle(content) : currentNode.title;
 
-      // Update local state
       setTree((prev) => {
         if (!prev) return prev;
         const node = prev.nodes[currentNodeId];
@@ -169,7 +231,6 @@ export function useChatTree() {
         };
       });
 
-      // Persist user message
       const sortOrder = currentNode.messages.length;
       db.saveMessage(currentNodeId, userMsg, sortOrder).catch(console.error);
 
@@ -278,7 +339,6 @@ export function useChatTree() {
           }
         }
 
-        // Persist assistant message
         const assistantMsg: Message = { id: assistantId, role: "assistant", content: assistantContent };
         db.saveMessage(currentNodeId, assistantMsg, sortOrder + 1).catch(console.error);
       } catch (e: any) {
@@ -309,6 +369,10 @@ export function useChatTree() {
     selectConversation,
     createNewConversation,
     deleteConversation,
+    renameConversation,
+    renameNode,
+    softDeleteNode,
+    refreshTree,
     setActiveNode,
     createBranch,
     sendMessage,

@@ -1,7 +1,8 @@
 import ReactMarkdown from "react-markdown";
 import { motion } from "framer-motion";
-import { User, Bot, GitBranch } from "lucide-react";
+import { User, Bot, GitBranch, Copy, Check } from "lucide-react";
 import { Message } from "@/types/chat";
+import { useState, useCallback } from "react";
 
 interface ChatMessageProps {
   message: Message;
@@ -17,6 +18,14 @@ export default function ChatMessage({
   messageIndex,
 }: ChatMessageProps) {
   const isUser = message.role === "user";
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = useCallback(() => {
+    navigator.clipboard.writeText(message.content).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }, [message.content]);
 
   return (
     <motion.div
@@ -54,6 +63,17 @@ export default function ChatMessage({
               title="从此处创建分支"
             >
               <GitBranch className="w-3 h-3" />
+            </button>
+          )}
+
+          {/* Copy markdown button for AI messages */}
+          {!isUser && message.content && (
+            <button
+              onClick={handleCopy}
+              className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-secondary text-muted-foreground hover:text-primary"
+              title="复制为 Markdown"
+            >
+              {copied ? <Check className="w-3 h-3 text-primary" /> : <Copy className="w-3 h-3" />}
             </button>
           )}
         </div>
