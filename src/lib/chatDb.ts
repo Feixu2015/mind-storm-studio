@@ -8,6 +8,13 @@ export interface ConversationSummary {
   updatedAt: string;
 }
 
+export interface DeletedBranch {
+  id: string;
+  title: string;
+  conversationId: string;
+  deletedAt: string;
+}
+
 // Load all conversation summaries
 export async function loadConversations(): Promise<ConversationSummary[]> {
   const { data, error } = await supabase
@@ -26,22 +33,12 @@ export async function loadConversations(): Promise<ConversationSummary[]> {
 
 // Load a full conversation tree
 export async function loadConversationTree(conversationId: string): Promise<ChatTree> {
-  const [nodesRes, msgsRes] = await Promise.all([
-    supabase
-      .from("conversation_nodes")
-      .select("*")
-      .eq("conversation_id", conversationId),
-    supabase
-      .from("messages")
-      .select("*")
-      .in(
-        "node_id",
-        // We'll filter after
-        []
-      ),
-  ]);
+  const nodesRes = await supabase
+    .from("conversation_nodes")
+    .select("*")
+    .eq("conversation_id", conversationId)
+    .is("deleted_at", null);
 
-  // Actually load nodes first, then messages
   if (nodesRes.error) throw nodesRes.error;
   const dbNodes = nodesRes.data || [];
   if (dbNodes.length === 0) throw new Error("No nodes found");
@@ -55,7 +52,6 @@ export async function loadConversationTree(conversationId: string): Promise<Chat
 
   if (msgsErr) throw msgsErr;
 
-  // Build message map by node
   const msgsByNode: Record<string, Message[]> = {};
   for (const m of dbMsgs || []) {
     if (!msgsByNode[m.node_id]) msgsByNode[m.node_id] = [];
@@ -66,7 +62,6 @@ export async function loadConversationTree(conversationId: string): Promise<Chat
     });
   }
 
-  // Build tree nodes
   const nodes: Record<string, ConversationNode> = {};
   let rootId = "";
 
@@ -81,11 +76,17 @@ export async function loadConversationTree(conversationId: string): Promise<Chat
     if (!n.parent_node_id) rootId = n.id;
   }
 
-  // Wire children
   for (const n of dbNodes) {
     if (n.parent_node_id && nodes[n.parent_node_id]) {
       nodes[n.parent_node_id].children.push(n.id);
     }
+  }
+
+  // Sort children by created_at
+  const nodeCreatedMap: Record<string, string> = {};
+  for (const n of dbNodes) nodeCreatedMap[n.id] = n.created_at;
+  for (const node of Object.values(nodes)) {
+    node.children.sort((a, b) => (nodeCreatedMap[a] || "").localeCompare(nodeCreatedMap[b] || ""));
   }
 
   return { nodes, rootId, activeNodeId: rootId };
@@ -158,7 +159,6 @@ export async function createBranchNode(
     await supabase.from("messages").insert(rows);
   }
 
-  // Touch conversation updated_at
   await supabase
     .from("conversations")
     .update({ updated_at: new Date().toISOString() })
@@ -195,6 +195,71 @@ export async function updateNodeTitle(nodeId: string, title: string) {
     .eq("id", nodeId);
 }
 
+// Soft delete a branch node
+export async function softDeleteNode(nodeId: string) {
+  const now = new Date().toISOString();
+  // Also soft-delete all descendants
+  // First get all descendant IDs recursively
+  const toDelete = [nodeId];
+  let i = 0;
+  while (i < toDelete.length) {
+    const { data } = await supabase
+      .from("conversation_nodes")
+      .select("id")
+      .eq("parent_node_id", toDelete[i])
+      .is("deleted_at", null);
+    if (data) {
+      for (const d of data) toDelete.push(d.id);
+    }
+    i++;
+  }
+
+  await supabase
+    .from("conversation_nodes")
+    .update({ deleted_at: now })
+    .in("id", toDelete);
+}
+
+// Load deleted branches
+export async function loadDeletedBranches(): Promise<DeletedBranch[]> {
+  const { data, error } = await supabase
+    .from("conversation_nodes")
+    .select("id, title, conversation_id, deleted_at")
+    .not("deleted_at", "is", null)
+    .order("deleted_at", { ascending: false });
+
+  if (error) throw error;
+  return (data || []).map((n) => ({
+    id: n.id,
+    title: n.title,
+    conversationId: n.conversation_id,
+    deletedAt: n.deleted_at!,
+  }));
+}
+
+// Restore a soft-deleted branch
+export async function restoreNode(nodeId: string) {
+  // Restore the node and all its descendants
+  const toRestore = [nodeId];
+  let i = 0;
+  while (i < toRestore.length) {
+    const { data } = await supabase
+      .from("conversation_nodes")
+      .select("id")
+      .eq("parent_node_id", toRestore[i])
+      .not("deleted_at", "is", null);
+    if (data) {
+      for (const d of data) toRestore.push(d.id);
+    }
+    i++;
+  }
+
+  await supabase
+    .from("conversation_nodes")
+    .update({ deleted_at: null })
+    .in("id", toRestore);
+}
+
 // Global search across all conversations
 export async function globalSearch(query: string): Promise<{
   conversations: ConversationSummary[];
@@ -204,7 +269,7 @@ export async function globalSearch(query: string): Promise<{
 
   const [convRes, nodeRes, msgRes] = await Promise.all([
     supabase.from("conversations").select("id, title, created_at, updated_at").ilike("title", q),
-    supabase.from("conversation_nodes").select("id, conversation_id, title").ilike("title", q),
+    supabase.from("conversation_nodes").select("id, conversation_id, title").ilike("title", q).is("deleted_at", null),
     supabase.from("messages").select("node_id, content").ilike("content", q),
   ]);
 
@@ -215,12 +280,10 @@ export async function globalSearch(query: string): Promise<{
     updatedAt: c.updated_at,
   }));
 
-  // Collect matched node IDs from both node title and message content
   const matchedNodeIds = new Set<string>();
   for (const n of nodeRes.data || []) matchedNodeIds.add(n.id);
   for (const m of msgRes.data || []) matchedNodeIds.add(m.node_id);
 
-  // Load node details for message matches
   const allNodeIds = [...matchedNodeIds];
   let nodeMatches: { nodeId: string; conversationId: string; nodeTitle: string; conversationTitle: string }[] = [];
 
@@ -228,7 +291,8 @@ export async function globalSearch(query: string): Promise<{
     const { data: nodes } = await supabase
       .from("conversation_nodes")
       .select("id, conversation_id, title")
-      .in("id", allNodeIds);
+      .in("id", allNodeIds)
+      .is("deleted_at", null);
 
     if (nodes) {
       const convIds = [...new Set(nodes.map((n) => n.conversation_id))];

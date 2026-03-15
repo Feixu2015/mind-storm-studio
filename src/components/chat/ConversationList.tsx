@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, MessageSquare, Trash2, Search, X, GitBranch } from "lucide-react";
+import { Plus, MessageSquare, Trash2, Search, X, GitBranch, Pencil, Check } from "lucide-react";
 import type { ConversationSummary } from "@/lib/chatDb";
 import { globalSearch } from "@/lib/chatDb";
 
@@ -10,6 +10,7 @@ interface ConversationListProps {
   onSelect: (id: string) => void;
   onCreate: () => void;
   onDelete: (id: string) => void;
+  onRename: (id: string, newTitle: string) => void;
   onSelectNode?: (conversationId: string, nodeId: string) => void;
 }
 
@@ -19,6 +20,7 @@ export default function ConversationList({
   onSelect,
   onCreate,
   onDelete,
+  onRename,
   onSelectNode,
 }: ConversationListProps) {
   const [searchQuery, setSearchQuery] = useState("");
@@ -27,6 +29,8 @@ export default function ConversationList({
     nodeMatches: { nodeId: string; conversationId: string; nodeTitle: string; conversationTitle: string }[];
   } | null>(null);
   const [searching, setSearching] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
 
   const doSearch = useCallback(async (q: string) => {
     if (!q.trim()) {
@@ -51,9 +55,20 @@ export default function ConversationList({
 
   const isSearching = searchQuery.trim().length > 0;
 
+  const startRename = (id: string, currentTitle: string) => {
+    setEditingId(id);
+    setEditTitle(currentTitle);
+  };
+
+  const confirmRename = () => {
+    if (editingId && editTitle.trim()) {
+      onRename(editingId, editTitle.trim());
+    }
+    setEditingId(null);
+  };
+
   return (
     <div className="flex flex-col h-full">
-      {/* Header */}
       <div className="p-4 pb-2">
         <div className="flex items-center justify-between mb-3 px-1">
           <div className="flex items-center gap-2">
@@ -71,7 +86,6 @@ export default function ConversationList({
           </button>
         </div>
 
-        {/* Global Search */}
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
           <input
@@ -98,12 +112,10 @@ export default function ConversationList({
         )}
       </div>
 
-      {/* List */}
       <div className="flex-1 overflow-y-auto px-2 pb-2">
         <AnimatePresence mode="popLayout">
           {isSearching && searchResults ? (
             <>
-              {/* Matched conversations */}
               {searchResults.conversations.map((conv) => (
                 <motion.button
                   key={`conv-${conv.id}`}
@@ -125,7 +137,6 @@ export default function ConversationList({
                 </motion.button>
               ))}
 
-              {/* Matched nodes */}
               {searchResults.nodeMatches.map((match) => (
                 <motion.button
                   key={`node-${match.nodeId}`}
@@ -164,19 +175,49 @@ export default function ConversationList({
                     ? "bg-primary/15 border-primary text-primary"
                     : "border-transparent hover:bg-secondary text-foreground"
                 }`}
-                onClick={() => onSelect(conv.id)}
+                onClick={() => {
+                  if (editingId !== conv.id) onSelect(conv.id);
+                }}
               >
                 <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate text-xs flex-1">{conv.title}</span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(conv.id);
-                  }}
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive transition-all"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
+                {editingId === conv.id ? (
+                  <input
+                    autoFocus
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    onBlur={confirmRename}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") confirmRename();
+                      if (e.key === "Escape") setEditingId(null);
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex-1 text-xs bg-secondary border border-border rounded px-1.5 py-0.5 outline-none focus:border-primary"
+                  />
+                ) : (
+                  <span className="truncate text-xs flex-1">{conv.title}</span>
+                )}
+                {editingId !== conv.id && (
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-all">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startRename(conv.id, conv.title);
+                      }}
+                      className="p-1 rounded hover:bg-secondary text-muted-foreground hover:text-foreground"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(conv.id);
+                      }}
+                      className="p-1 rounded hover:bg-destructive/20 text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
               </motion.div>
             ))
           )}
