@@ -9,6 +9,7 @@ import {
 import { toast } from "@/hooks/use-toast";
 import * as db from "@/lib/chatDb";
 import type { ConversationSummary } from "@/lib/chatDb";
+import { extractTopics } from "@/lib/knowledgeDb";
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
 
