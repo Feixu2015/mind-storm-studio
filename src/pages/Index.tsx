@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2 } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
 import ConversationList from "@/components/chat/ConversationList";
 import TreeView from "@/components/chat/TreeView";
 import ChatPanel from "@/components/chat/ChatPanel";
 import TrashPanel from "@/components/chat/TrashPanel";
+import KnowledgeGraphPanel from "@/components/knowledge/KnowledgeGraphPanel";
 
 const Index = () => {
   const {
@@ -30,6 +31,7 @@ const Index = () => {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<"conversations" | "tree" | "trash">("conversations");
+  const [graphOpen, setGraphOpen] = useState(false);
 
   const handleBranch = (messageIndex: number) => {
     if (tree) createBranch(tree.activeNodeId, messageIndex);
@@ -46,6 +48,11 @@ const Index = () => {
       await selectConversation(conversationId);
     }
     setActiveNode(nodeId);
+    setSidebarTab("tree");
+  };
+
+  const handleGraphNavigate = async (conversationId: string) => {
+    await selectConversation(conversationId);
     setSidebarTab("tree");
   };
 
@@ -136,6 +143,15 @@ const Index = () => {
           <span className="text-xs font-mono text-muted-foreground tracking-wide">
             BranchChat
           </span>
+          <div className="flex-1" />
+          <button
+            onClick={() => setGraphOpen(true)}
+            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5"
+            title="知识图谱"
+          >
+            <Globe className="w-4 h-4" />
+            <span className="text-[10px] font-medium hidden sm:inline">知识图谱</span>
+          </button>
         </div>
 
         <div className="flex-1 min-h-0">
@@ -180,6 +196,13 @@ const Index = () => {
           )}
         </div>
       </div>
+
+      {/* Knowledge Graph Panel */}
+      <KnowledgeGraphPanel
+        open={graphOpen}
+        onClose={() => setGraphOpen(false)}
+        onNavigateConversation={handleGraphNavigate}
+      />
     </div>
   );
 };
