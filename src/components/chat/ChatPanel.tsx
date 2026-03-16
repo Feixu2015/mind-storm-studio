@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { GitBranch, ArrowLeft } from "lucide-react";
+import { GitBranch, ArrowLeft, Download } from "lucide-react";
 import { ConversationNode, ChatTree } from "@/types/chat";
 import ChatMessage from "./ChatMessage";
 import ChatInput from "./ChatInput";
@@ -13,6 +13,29 @@ interface ChatPanelProps {
   onStop: () => void;
   onBranch: (messageIndex: number) => void;
   onNavigateParent: () => void;
+}
+
+function nodeToMarkdown(node: ConversationNode, tree: ChatTree): string {
+  // Build breadcrumb
+  const breadcrumbs: string[] = [];
+  let current: ConversationNode | undefined = node;
+  while (current) {
+    breadcrumbs.unshift(current.title);
+    current = current.parentId ? tree.nodes[current.parentId] : undefined;
+  }
+
+  let md = `# ${node.title}\n\n`;
+  if (breadcrumbs.length > 1) {
+    md += `> 路径: ${breadcrumbs.join(" / ")}\n\n`;
+  }
+  md += `---\n\n`;
+
+  for (const msg of node.messages) {
+    const label = msg.role === "user" ? "**用户**" : "**AI**";
+    md += `${label}\n\n${msg.content}\n\n---\n\n`;
+  }
+
+  return md.trimEnd() + "\n";
 }
 
 export default function ChatPanel({
@@ -39,6 +62,17 @@ export default function ChatPanel({
     breadcrumbs.unshift(current.title);
     current = current.parentId ? tree.nodes[current.parentId] : undefined;
   }
+
+  const handleDownload = useCallback(() => {
+    const md = nodeToMarkdown(node, tree);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${node.title}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [node, tree]);
 
   return (
     <div className="flex flex-col h-full">
@@ -71,6 +105,15 @@ export default function ChatPanel({
             </div>
           )}
         </div>
+        {node.messages.length > 0 && (
+          <button
+            onClick={handleDownload}
+            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+            title="下载为 Markdown"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+        )}
         {node.children.length > 0 && (
           <span className="text-[10px] text-muted-foreground bg-secondary px-2 py-0.5 rounded-full">
             {node.children.length} 个分支

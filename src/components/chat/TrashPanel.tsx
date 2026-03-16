@@ -69,6 +69,9 @@ export default function TrashPanel({ onRestore }: TrashPanelProps) {
                 <GitBranch className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
                 <div className="flex-1 min-w-0">
                   <span className="truncate text-xs block text-foreground">{item.title}</span>
+                  <span className="text-[10px] text-muted-foreground block truncate" title={item.path}>
+                    {item.conversationTitle} › {item.path}
+                  </span>
                   <span className="text-[10px] text-muted-foreground">
                     {new Date(item.deletedAt).toLocaleDateString()}
                   </span>

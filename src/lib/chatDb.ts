@@ -12,6 +12,8 @@ export interface DeletedBranch {
   id: string;
   title: string;
   conversationId: string;
+  conversationTitle: string;
+  path: string; // e.g. "主对话 / 分支A / 子分支B"
   deletedAt: string;
 }
 
@@ -220,21 +222,61 @@ export async function softDeleteNode(nodeId: string) {
     .in("id", toDelete);
 }
 
-// Load deleted branches
+// Load deleted branches with tree path
 export async function loadDeletedBranches(): Promise<DeletedBranch[]> {
   const { data, error } = await supabase
     .from("conversation_nodes")
-    .select("id, title, conversation_id, deleted_at")
+    .select("id, title, conversation_id, deleted_at, parent_node_id")
     .not("deleted_at", "is", null)
     .order("deleted_at", { ascending: false });
 
   if (error) throw error;
-  return (data || []).map((n) => ({
-    id: n.id,
-    title: n.title,
-    conversationId: n.conversation_id,
-    deletedAt: n.deleted_at!,
-  }));
+  if (!data || data.length === 0) return [];
+
+  // Get all nodes (including non-deleted) to build paths
+  const convIds = [...new Set(data.map((n) => n.conversation_id))];
+  const [allNodesRes, convsRes] = await Promise.all([
+    supabase
+      .from("conversation_nodes")
+      .select("id, title, parent_node_id, conversation_id")
+      .in("conversation_id", convIds),
+    supabase
+      .from("conversations")
+      .select("id, title")
+      .in("id", convIds),
+  ]);
+
+  const allNodes = allNodesRes.data || [];
+  const nodeMap: Record<string, { title: string; parentId: string | null }> = {};
+  for (const n of allNodes) {
+    nodeMap[n.id] = { title: n.title, parentId: n.parent_node_id };
+  }
+
+  const convMap: Record<string, string> = {};
+  for (const c of convsRes.data || []) {
+    convMap[c.id] = c.title;
+  }
+
+  // Build path for each deleted node
+  return data.map((n) => {
+    const pathParts: string[] = [];
+    let current: string | null = n.id;
+    const visited = new Set<string>();
+    while (current && nodeMap[current] && !visited.has(current)) {
+      visited.add(current);
+      pathParts.unshift(nodeMap[current].title);
+      current = nodeMap[current].parentId;
+    }
+
+    return {
+      id: n.id,
+      title: n.title,
+      conversationId: n.conversation_id,
+      conversationTitle: convMap[n.conversation_id] || "未知",
+      path: pathParts.join(" / "),
+      deletedAt: n.deleted_at!,
+    };
+  });
 }
 
 // Restore a soft-deleted branch
