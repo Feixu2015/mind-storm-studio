@@ -342,6 +342,12 @@ export function useChatTree() {
 
         const assistantMsg: Message = { id: assistantId, role: "assistant", content: assistantContent };
         db.saveMessage(currentNodeId, assistantMsg, sortOrder + 1).catch(console.error);
+
+        // Auto-extract knowledge topics in background
+        if (activeConversationId) {
+          const allMsgsForTopics = [...allMessages, { role: "assistant", content: assistantContent }];
+          extractTopics(activeConversationId, allMsgsForTopics).catch(console.error);
+        }
       } catch (e: any) {
         if (e.name !== "AbortError") {
           console.error("Chat error:", e);
