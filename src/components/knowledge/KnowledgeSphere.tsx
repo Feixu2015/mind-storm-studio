@@ -108,16 +108,18 @@ function TopicNode({ topic, position, isSelected, maxWeight, onClick }: TopicNod
 }
 
 function LinkLine({ start, end, weight }: { start: THREE.Vector3; end: THREE.Vector3; weight: number }) {
-  const geometry = useMemo(() => {
-    const g = new THREE.BufferGeometry().setFromPoints([start, end]);
-    return g;
+  const ref = useRef<THREE.Line>(null);
+
+  useMemo(() => {
+    if (ref.current) {
+      ref.current.geometry.setFromPoints([start, end]);
+    }
   }, [start, end]);
 
-  return (
-    <line geometry={geometry}>
-      <lineBasicMaterial color="#4a5568" transparent opacity={0.15 + weight * 0.1} linewidth={1} />
-    </line>
-  );
+  const geometry = useMemo(() => new THREE.BufferGeometry().setFromPoints([start, end]), [start, end]);
+  const material = useMemo(() => new THREE.LineBasicMaterial({ color: "#4a5568", transparent: true, opacity: 0.15 + weight * 0.1 }), [weight]);
+
+  return <primitive ref={ref} object={new THREE.Line(geometry, material)} />;
 }
 
 function RotatingGroup({ children }: { children: React.ReactNode }) {
