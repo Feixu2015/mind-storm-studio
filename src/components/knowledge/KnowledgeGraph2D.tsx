@@ -118,7 +118,7 @@ export default function KnowledgeGraph2D({
       .on("click", (e, d) => {
         e.stopPropagation();
         onTopicClick(d.topic);
-        highlightNode(d, nodeEls, linkEls, centerTopicId);
+        highlightNode(d, nodeEls, linkEls as any, centerTopicId);
       })
       .call(
         d3
