@@ -1,8 +1,18 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Loader2, Search, ExternalLink } from "lucide-react";
 import { loadKnowledgeGraph, TopicWithConversations, TopicLink } from "@/lib/knowledgeDb";
+import KnowledgeGraph2D from "./KnowledgeGraph2D";
 import KnowledgeSphere from "./KnowledgeSphere";
+
+type LayoutMode = "force" | "radial" | "3d";
+
+const TYPE_COLORS: Record<string, { dot: string; label: string }> = {
+  core: { dot: "#7F77DD", label: "核心概念" },
+  tech: { dot: "#1D9E75", label: "技术方法" },
+  app: { dot: "#D85A30", label: "应用领域" },
+  tool: { dot: "#378ADD", label: "工具平台" },
+};
 
 interface KnowledgeGraphPanelProps {
   open: boolean;
@@ -20,6 +30,14 @@ export default function KnowledgeGraphPanel({
   const [loading, setLoading] = useState(false);
   const [selectedTopic, setSelectedTopic] = useState<TopicWithConversations | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [layout, setLayout] = useState<LayoutMode>("force");
+  const [centerTopicId, setCenterTopicId] = useState<string | null>(null);
+  const [tooltip, setTooltip] = useState<{
+    topic: TopicWithConversations;
+    x: number;
+    y: number;
+  } | null>(null);
+  const graphContainerRef = useRef<HTMLDivElement>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -27,6 +45,9 @@ export default function KnowledgeGraphPanel({
       const data = await loadKnowledgeGraph();
       setTopics(data.topics);
       setLinks(data.links);
+      if (data.topics.length > 0 && !centerTopicId) {
+        setCenterTopicId(data.topics[0].id);
+      }
     } catch (e) {
       console.error("Failed to load knowledge graph:", e);
     } finally {
@@ -50,10 +71,29 @@ export default function KnowledgeGraphPanel({
     setSelectedTopic(selectedTopic?.id === topic.id ? null : topic);
   };
 
+  const handleTopicHover = (topic: TopicWithConversations | null, event?: MouseEvent) => {
+    if (!topic || !event || !graphContainerRef.current) {
+      setTooltip(null);
+      return;
+    }
+    const rect = graphContainerRef.current.getBoundingClientRect();
+    setTooltip({
+      topic,
+      x: Math.min(event.clientX - rect.left + 14, rect.width - 220),
+      y: Math.max(event.clientY - rect.top - 50, 8),
+    });
+  };
+
   const handleConversationClick = (convId: string) => {
     onNavigateConversation(convId);
     onClose();
   };
+
+  const layoutButtons: { key: LayoutMode; label: string }[] = [
+    { key: "force", label: "力导向" },
+    { key: "radial", label: "放射状" },
+    { key: "3d", label: "✦ 3D" },
+  ];
 
   return (
     <AnimatePresence>
@@ -94,6 +134,48 @@ export default function KnowledgeGraphPanel({
             </div>
           </div>
 
+          {/* Toolbar */}
+          {topics.length > 0 && (
+            <div className="flex items-center gap-2 px-4 py-2 border-b border-border shrink-0 flex-wrap">
+              {/* Center node selector */}
+              <span className="text-xs text-muted-foreground">中心节点</span>
+              <select
+                value={centerTopicId || ""}
+                onChange={(e) => setCenterTopicId(e.target.value)}
+                className="text-xs px-2 py-1 rounded-md bg-secondary border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              >
+                {topics.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="w-px h-4 bg-border" />
+
+              {/* Layout buttons */}
+              <div className="flex gap-1">
+                {layoutButtons.map((btn) => (
+                  <button
+                    key={btn.key}
+                    onClick={() => setLayout(btn.key)}
+                    className={`text-xs px-2.5 py-1 rounded-md border transition-colors ${
+                      layout === btn.key
+                        ? "bg-secondary border-border text-foreground"
+                        : "bg-transparent border-border text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {btn.label}
+                  </button>
+                ))}
+              </div>
+
+              <span className="text-[11px] text-muted-foreground ml-auto">
+                {layout === "3d" ? "拖动旋转 · 悬停查看节点" : "点击节点查看详情 · 拖动可移动"}
+              </span>
+            </div>
+          )}
+
           {/* Content */}
           <div className="flex-1 flex min-h-0">
             {loading ? (
@@ -112,14 +194,53 @@ export default function KnowledgeGraphPanel({
               </div>
             ) : (
               <>
-                {/* 3D Sphere */}
-                <div className="flex-1 relative">
-                  <KnowledgeSphere
-                    topics={filteredTopics}
-                    links={links}
-                    selectedTopicId={selectedTopic?.id || null}
-                    onTopicClick={handleTopicClick}
-                  />
+                {/* Graph area */}
+                <div
+                  ref={graphContainerRef}
+                  className={`flex-1 relative overflow-hidden rounded-lg m-2 border border-border ${
+                    layout === "3d" ? "bg-[#080812]" : "bg-secondary"
+                  }`}
+                >
+                  {layout === "3d" ? (
+                    <KnowledgeSphere
+                      topics={filteredTopics}
+                      links={links}
+                      selectedTopicId={selectedTopic?.id || null}
+                      onTopicClick={handleTopicClick}
+                    />
+                  ) : (
+                    <KnowledgeGraph2D
+                      topics={filteredTopics}
+                      links={links}
+                      layout={layout}
+                      centerTopicId={centerTopicId}
+                      selectedTopicId={selectedTopic?.id || null}
+                      onTopicClick={handleTopicClick}
+                      onTopicHover={handleTopicHover}
+                    />
+                  )}
+
+                  {/* Tooltip (2D only) */}
+                  {tooltip && layout !== "3d" && (
+                    <div
+                      className="absolute z-10 bg-card border border-border rounded-lg px-3 py-2.5 pointer-events-none max-w-[200px]"
+                      style={{ left: tooltip.x, top: tooltip.y }}
+                    >
+                      <div className="text-xs font-medium text-foreground mb-1">
+                        {tooltip.topic.label}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground mb-1">
+                        热度: {tooltip.topic.weight} · {tooltip.topic.conversations.length} 个对话
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3D hint */}
+                  {layout === "3d" && (
+                    <div className="absolute bottom-3 right-3 text-[10px] text-muted-foreground/30">
+                      拖动旋转 · 滚轮缩放
+                    </div>
+                  )}
                 </div>
 
                 {/* Side panel */}
@@ -172,29 +293,41 @@ export default function KnowledgeGraphPanel({
             )}
           </div>
 
-          {/* Bottom topic chips */}
+          {/* Bottom: legend + topic chips */}
           {topics.length > 0 && (
-            <div className="border-t border-border px-4 py-2 flex gap-1.5 overflow-x-auto shrink-0">
-              {filteredTopics.slice(0, 20).map((topic) => (
-                <button
-                  key={topic.id}
-                  onClick={() => handleTopicClick(topic)}
-                  className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-medium transition-all ${
-                    selectedTopic?.id === topic.id
-                      ? "ring-1 ring-primary text-primary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  style={{
-                    backgroundColor:
+            <div className="border-t border-border px-4 py-2 shrink-0">
+              {/* Legend */}
+              <div className="flex gap-4 mb-2">
+                {Object.entries(TYPE_COLORS).map(([key, { dot, label }]) => (
+                  <div key={key} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: dot }} />
+                    {label}
+                  </div>
+                ))}
+              </div>
+              {/* Topic chips */}
+              <div className="flex gap-1.5 overflow-x-auto">
+                {filteredTopics.slice(0, 20).map((topic) => (
+                  <button
+                    key={topic.id}
+                    onClick={() => handleTopicClick(topic)}
+                    className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-medium transition-all ${
                       selectedTopic?.id === topic.id
-                        ? topic.color
-                        : `${topic.color}20`,
-                  }}
-                >
-                  {topic.label}
-                  <span className="ml-1 opacity-60">{topic.weight}</span>
-                </button>
-              ))}
+                        ? "ring-1 ring-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                    style={{
+                      backgroundColor:
+                        selectedTopic?.id === topic.id
+                          ? topic.color
+                          : `${topic.color}20`,
+                    }}
+                  >
+                    {topic.label}
+                    <span className="ml-1 opacity-60">{topic.weight}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </motion.div>
