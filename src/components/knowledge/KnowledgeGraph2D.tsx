@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback, useState } from "react";
+import { useRef, useEffect, useCallback } from "react";
 import * as d3 from "d3";
 import { TopicWithConversations, TopicLink } from "@/lib/knowledgeDb";
 
@@ -7,7 +7,6 @@ interface KnowledgeGraph2DProps {
   links: TopicLink[];
   layout: "force" | "radial";
   centerTopicId: string | null;
-  selectedTopicId: string | null;
   onTopicClick: (topic: TopicWithConversations) => void;
   onTopicHover: (topic: TopicWithConversations | null, event?: MouseEvent) => void;
 }
@@ -30,19 +29,22 @@ export default function KnowledgeGraph2D({
   links,
   layout,
   centerTopicId,
-  selectedTopicId,
   onTopicClick,
   onTopicHover,
 }: KnowledgeGraph2DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const simulationRef = useRef<d3.Simulation<SimNode, SimLink> | null>(null);
+  const renderIdRef = useRef(0);
 
   const render = useCallback(() => {
     if (!svgRef.current || !containerRef.current || topics.length === 0) return;
 
+    const currentId = ++renderIdRef.current;
     const W = containerRef.current.clientWidth;
     const H = containerRef.current.clientHeight;
+    if (W === 0 || H === 0) return;
+
     const svg = d3.select(svgRef.current);
     svg.selectAll("*").remove();
 
@@ -83,7 +85,7 @@ export default function KnowledgeGraph2D({
       .append("path")
       .attr("d", "M2 1L8 5L2 9")
       .attr("fill", "none")
-      .attr("stroke", "hsl(220 14% 28%)")
+      .attr("stroke", "hsl(var(--border))")
       .attr("stroke-width", "2")
       .attr("stroke-linecap", "round");
 
@@ -101,7 +103,7 @@ export default function KnowledgeGraph2D({
       .selectAll("line")
       .data(simLinks)
       .join("line")
-      .attr("stroke", "hsl(220 14% 28%)")
+      .attr("stroke", "hsl(var(--border))")
       .attr("stroke-width", 1)
       .attr("stroke-opacity", 0.5)
       .attr("marker-end", "url(#kg-arrow)");
@@ -113,12 +115,18 @@ export default function KnowledgeGraph2D({
       .data(nodes)
       .join("g")
       .attr("cursor", "pointer")
-      .on("mouseover", (e, d) => onTopicHover(d.topic, e as any))
-      .on("mouseout", () => onTopicHover(null))
+      .on("mouseover", function (e, d) {
+        // Prevent default SVG redraw issues
+        e.stopPropagation();
+        onTopicHover(d.topic, e as any);
+      })
+      .on("mouseout", function () {
+        onTopicHover(null);
+      })
       .on("click", (e, d) => {
         e.stopPropagation();
         onTopicClick(d.topic);
-        highlightNode(d, nodeEls, linkEls as any, centerTopicId);
+        highlightNode(d, nodeEls, linkEls as any);
       })
       .call(
         d3
@@ -139,11 +147,9 @@ export default function KnowledgeGraph2D({
           })
       );
 
-    const maxWeight = Math.max(...nodes.map((n) => n.weight), 1);
-
     nodeEls
       .append("circle")
-      .attr("r", (d) => (d.isCenter ? 26 : 12 + (d.weight / maxWeight) * 10))
+      .attr("r", (d) => (d.isCenter ? 26 : 17))
       .attr("fill", (d) => `${d.color}20`)
       .attr("stroke", (d) => d.color)
       .attr("stroke-width", (d) => (d.isCenter ? 2.5 : 1.5));
@@ -190,7 +196,10 @@ export default function KnowledgeGraph2D({
         "collision",
         d3.forceCollide<SimNode>().radius((d) => (d.isCenter ? 32 : 22))
       )
+      .velocityDecay(0.4)
+      .alphaDecay(0.05)
       .on("tick", () => {
+        if (currentId !== renderIdRef.current) return;
         linkEls
           .attr("x1", (d: any) => d.source.x)
           .attr("y1", (d: any) => d.source.y)
@@ -201,21 +210,27 @@ export default function KnowledgeGraph2D({
 
     simulationRef.current = simulation;
 
-    // Click background to reset highlights
+    // Click background to reset
     svg.on("click", () => {
       nodeEls
         .select("circle")
         .attr("stroke-width", (d: SimNode) => (d.isCenter ? 2.5 : 1.5))
         .attr("stroke-opacity", 1);
-      linkEls.attr("stroke-opacity", 0.5);
+      linkEls.attr("stroke-opacity", 0.5).attr("stroke-width", 1);
     });
   }, [topics, links, layout, centerTopicId, onTopicClick, onTopicHover]);
 
   useEffect(() => {
     render();
-    const resizeObserver = new ResizeObserver(() => render());
+    // Only resize on actual size changes, debounced
+    let timeout: ReturnType<typeof setTimeout>;
+    const resizeObserver = new ResizeObserver(() => {
+      clearTimeout(timeout);
+      timeout = setTimeout(render, 300);
+    });
     if (containerRef.current) resizeObserver.observe(containerRef.current);
     return () => {
+      clearTimeout(timeout);
       resizeObserver.disconnect();
       simulationRef.current?.stop();
     };
@@ -231,8 +246,7 @@ export default function KnowledgeGraph2D({
 function highlightNode(
   d: SimNode,
   nodeEls: d3.Selection<SVGGElement, SimNode, SVGGElement, unknown>,
-  linkEls: d3.Selection<SVGLineElement, SimLink, SVGGElement, unknown>,
-  centerTopicId: string | null
+  linkEls: d3.Selection<SVGLineElement, SimLink, SVGGElement, unknown>
 ) {
   nodeEls
     .select("circle")

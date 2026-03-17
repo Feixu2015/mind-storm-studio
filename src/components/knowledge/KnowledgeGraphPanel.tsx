@@ -7,13 +7,6 @@ import KnowledgeSphere from "./KnowledgeSphere";
 
 type LayoutMode = "force" | "radial" | "3d";
 
-const TYPE_COLORS: Record<string, { dot: string; label: string }> = {
-  core: { dot: "#7F77DD", label: "核心概念" },
-  tech: { dot: "#1D9E75", label: "技术方法" },
-  app: { dot: "#D85A30", label: "应用领域" },
-  tool: { dot: "#378ADD", label: "工具平台" },
-};
-
 interface KnowledgeGraphPanelProps {
   open: boolean;
   onClose: () => void;
@@ -137,7 +130,6 @@ export default function KnowledgeGraphPanel({
           {/* Toolbar */}
           {topics.length > 0 && (
             <div className="flex items-center gap-2 px-4 py-2 border-b border-border shrink-0 flex-wrap">
-              {/* Center node selector */}
               <span className="text-xs text-muted-foreground">中心节点</span>
               <select
                 value={centerTopicId || ""}
@@ -153,7 +145,6 @@ export default function KnowledgeGraphPanel({
 
               <div className="w-px h-4 bg-border" />
 
-              {/* Layout buttons */}
               <div className="flex gap-1">
                 {layoutButtons.map((btn) => (
                   <button
@@ -207,6 +198,7 @@ export default function KnowledgeGraphPanel({
                       links={links}
                       selectedTopicId={selectedTopic?.id || null}
                       onTopicClick={handleTopicClick}
+                      onTopicHover={handleTopicHover}
                     />
                   ) : (
                     <KnowledgeGraph2D
@@ -214,14 +206,13 @@ export default function KnowledgeGraphPanel({
                       links={links}
                       layout={layout}
                       centerTopicId={centerTopicId}
-                      selectedTopicId={selectedTopic?.id || null}
                       onTopicClick={handleTopicClick}
                       onTopicHover={handleTopicHover}
                     />
                   )}
 
-                  {/* Tooltip (2D only) */}
-                  {tooltip && layout !== "3d" && (
+                  {/* Tooltip */}
+                  {tooltip && (
                     <div
                       className="absolute z-10 bg-card border border-border rounded-lg px-3 py-2.5 pointer-events-none max-w-[200px]"
                       style={{ left: tooltip.x, top: tooltip.y }}
@@ -232,13 +223,11 @@ export default function KnowledgeGraphPanel({
                       <div className="text-[10px] text-muted-foreground mb-1">
                         热度: {tooltip.topic.weight} · {tooltip.topic.conversations.length} 个对话
                       </div>
-                    </div>
-                  )}
-
-                  {/* 3D hint */}
-                  {layout === "3d" && (
-                    <div className="absolute bottom-3 right-3 text-[10px] text-muted-foreground/30">
-                      拖动旋转 · 滚轮缩放
+                      {tooltip.topic.conversations.length > 0 && (
+                        <div className="text-[10px] text-muted-foreground/70">
+                          点击查看关联对话
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -274,16 +263,20 @@ export default function KnowledgeGraphPanel({
                           <p className="text-[10px] text-muted-foreground px-2 mb-2 uppercase tracking-wider">
                             关联对话
                           </p>
-                          {selectedTopic.conversations.map((conv) => (
-                            <button
-                              key={conv.id}
-                              onClick={() => handleConversationClick(conv.id)}
-                              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-xs hover:bg-secondary transition-colors group"
-                            >
-                              <span className="flex-1 truncate">{conv.title}</span>
-                              <ExternalLink className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                            </button>
-                          ))}
+                          {selectedTopic.conversations.length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground px-2">暂无关联对话</p>
+                          ) : (
+                            selectedTopic.conversations.map((conv) => (
+                              <button
+                                key={conv.id}
+                                onClick={() => handleConversationClick(conv.id)}
+                                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-xs hover:bg-secondary transition-colors group"
+                              >
+                                <span className="flex-1 truncate">{conv.title}</span>
+                                <ExternalLink className="w-3 h-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                              </button>
+                            ))
+                          )}
                         </div>
                       </div>
                     </motion.div>
@@ -293,19 +286,9 @@ export default function KnowledgeGraphPanel({
             )}
           </div>
 
-          {/* Bottom: legend + topic chips */}
+          {/* Bottom: topic chips only, no legend */}
           {topics.length > 0 && (
             <div className="border-t border-border px-4 py-2 shrink-0">
-              {/* Legend */}
-              <div className="flex gap-4 mb-2">
-                {Object.entries(TYPE_COLORS).map(([key, { dot, label }]) => (
-                  <div key={key} className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: dot }} />
-                    {label}
-                  </div>
-                ))}
-              </div>
-              {/* Topic chips */}
               <div className="flex gap-1.5 overflow-x-auto">
                 {filteredTopics.slice(0, 20).map((topic) => (
                   <button
