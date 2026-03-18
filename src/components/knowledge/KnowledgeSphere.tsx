@@ -142,7 +142,7 @@ export default function KnowledgeSphere({
       const eg = new THREE.BufferGeometry();
       eg.setAttribute("position", new THREE.Float32BufferAttribute(edgePts, 3));
       s.pivot.add(new THREE.LineSegments(eg,
-        new THREE.LineBasicMaterial({ color: 0x8888cc, transparent: true, opacity: 0.35 })));
+        new THREE.LineBasicMaterial({ color: 0xaabbff, transparent: true, opacity: 0.7, linewidth: 1 })));
     }
 
     // Nodes as meshes
