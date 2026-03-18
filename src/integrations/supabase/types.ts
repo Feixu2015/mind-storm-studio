@@ -14,6 +14,199 @@ export type Database = {
   }
   public: {
     Tables: {
+      blueprint_conversations: {
+        Row: {
+          blueprint_id: string
+          conversation_id: string
+          created_at: string
+          id: string
+        }
+        Insert: {
+          blueprint_id: string
+          conversation_id: string
+          created_at?: string
+          id?: string
+        }
+        Update: {
+          blueprint_id?: string
+          conversation_id?: string
+          created_at?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "blueprint_conversations_blueprint_id_fkey"
+            columns: ["blueprint_id"]
+            isOneToOne: false
+            referencedRelation: "blueprints"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "blueprint_conversations_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      blueprint_sources: {
+        Row: {
+          blueprint_id: string
+          conversation_id: string
+          created_at: string
+          id: string
+          node_id: string | null
+        }
+        Insert: {
+          blueprint_id: string
+          conversation_id: string
+          created_at?: string
+          id?: string
+          node_id?: string | null
+        }
+        Update: {
+          blueprint_id?: string
+          conversation_id?: string
+          created_at?: string
+          id?: string
+          node_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "blueprint_sources_blueprint_id_fkey"
+            columns: ["blueprint_id"]
+            isOneToOne: false
+            referencedRelation: "blueprints"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "blueprint_sources_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "blueprint_sources_node_id_fkey"
+            columns: ["node_id"]
+            isOneToOne: false
+            referencedRelation: "conversation_nodes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      blueprint_tasks: {
+        Row: {
+          auto_advance: boolean
+          blueprint_id: string
+          completed_at: string | null
+          created_at: string
+          depends_on: string | null
+          description: string
+          id: string
+          output: string
+          sort_order: number
+          status: string
+          title: string
+        }
+        Insert: {
+          auto_advance?: boolean
+          blueprint_id: string
+          completed_at?: string | null
+          created_at?: string
+          depends_on?: string | null
+          description?: string
+          id?: string
+          output?: string
+          sort_order?: number
+          status?: string
+          title?: string
+        }
+        Update: {
+          auto_advance?: boolean
+          blueprint_id?: string
+          completed_at?: string | null
+          created_at?: string
+          depends_on?: string | null
+          description?: string
+          id?: string
+          output?: string
+          sort_order?: number
+          status?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "blueprint_tasks_blueprint_id_fkey"
+            columns: ["blueprint_id"]
+            isOneToOne: false
+            referencedRelation: "blueprints"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "blueprint_tasks_depends_on_fkey"
+            columns: ["depends_on"]
+            isOneToOne: false
+            referencedRelation: "blueprint_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      blueprints: {
+        Row: {
+          action_guide: string
+          ai_review_broad: string
+          ai_review_local: string
+          ai_summary: string
+          concepts: string
+          created_at: string
+          external_conditions: string
+          id: string
+          intent: string
+          internal_conditions: string
+          result_evaluation: string
+          significance: string
+          status: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          action_guide?: string
+          ai_review_broad?: string
+          ai_review_local?: string
+          ai_summary?: string
+          concepts?: string
+          created_at?: string
+          external_conditions?: string
+          id?: string
+          intent?: string
+          internal_conditions?: string
+          result_evaluation?: string
+          significance?: string
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Update: {
+          action_guide?: string
+          ai_review_broad?: string
+          ai_review_local?: string
+          ai_summary?: string
+          concepts?: string
+          created_at?: string
+          external_conditions?: string
+          id?: string
+          intent?: string
+          internal_conditions?: string
+          result_evaluation?: string
+          significance?: string
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       conversation_nodes: {
         Row: {
           conversation_id: string

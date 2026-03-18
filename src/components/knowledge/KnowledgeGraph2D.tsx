@@ -36,6 +36,11 @@ export default function KnowledgeGraph2D({
   const svgRef = useRef<SVGSVGElement>(null);
   const simulationRef = useRef<d3.Simulation<SimNode, SimLink> | null>(null);
   const renderIdRef = useRef(0);
+  // Store callbacks in refs to avoid triggering re-renders
+  const onTopicClickRef = useRef(onTopicClick);
+  const onTopicHoverRef = useRef(onTopicHover);
+  onTopicClickRef.current = onTopicClick;
+  onTopicHoverRef.current = onTopicHover;
 
   const render = useCallback(() => {
     if (!svgRef.current || !containerRef.current || topics.length === 0) return;
@@ -71,24 +76,6 @@ export default function KnowledgeGraph2D({
         weight: l.weight,
       }));
 
-    // Arrow marker
-    svg
-      .append("defs")
-      .append("marker")
-      .attr("id", "kg-arrow")
-      .attr("viewBox", "0 0 10 10")
-      .attr("refX", 22)
-      .attr("refY", 5)
-      .attr("markerWidth", 5)
-      .attr("markerHeight", 5)
-      .attr("orient", "auto-start-reverse")
-      .append("path")
-      .attr("d", "M2 1L8 5L2 9")
-      .attr("fill", "none")
-      .attr("stroke", "hsl(var(--border))")
-      .attr("stroke-width", "2")
-      .attr("stroke-linecap", "round");
-
     const container = svg.append("g");
     svg.call(
       d3
@@ -105,8 +92,7 @@ export default function KnowledgeGraph2D({
       .join("line")
       .attr("stroke", "hsl(var(--border))")
       .attr("stroke-width", 1)
-      .attr("stroke-opacity", 0.5)
-      .attr("marker-end", "url(#kg-arrow)");
+      .attr("stroke-opacity", 0.5);
 
     // Nodes
     const nodeEls = container
@@ -116,16 +102,16 @@ export default function KnowledgeGraph2D({
       .join("g")
       .attr("cursor", "pointer")
       .on("mouseover", function (e, d) {
-        // Prevent default SVG redraw issues
         e.stopPropagation();
-        onTopicHover(d.topic, e as any);
+        onTopicHoverRef.current(d.topic, e as any);
       })
-      .on("mouseout", function () {
-        onTopicHover(null);
+      .on("mouseout", function (e) {
+        e.stopPropagation();
+        onTopicHoverRef.current(null);
       })
       .on("click", (e, d) => {
         e.stopPropagation();
-        onTopicClick(d.topic);
+        onTopicClickRef.current(d.topic);
         highlightNode(d, nodeEls, linkEls as any);
       })
       .call(
@@ -218,11 +204,10 @@ export default function KnowledgeGraph2D({
         .attr("stroke-opacity", 1);
       linkEls.attr("stroke-opacity", 0.5).attr("stroke-width", 1);
     });
-  }, [topics, links, layout, centerTopicId, onTopicClick, onTopicHover]);
+  }, [topics, links, layout, centerTopicId]);
 
   useEffect(() => {
     render();
-    // Only resize on actual size changes, debounced
     let timeout: ReturnType<typeof setTimeout>;
     const resizeObserver = new ResizeObserver(() => {
       clearTimeout(timeout);
