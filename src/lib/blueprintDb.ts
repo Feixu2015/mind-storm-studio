@@ -202,20 +202,61 @@ export async function completeTask(taskId: string, output: string, blueprintId: 
     .update({ status: "completed", output, completed_at: new Date().toISOString() })
     .eq("id", taskId);
 
-  // Check if auto-advance to next task
+  // Reload tasks and auto-advance
   const tasks = await loadBlueprintTasks(blueprintId);
-  const nextPending = tasks.find(t => t.status === "pending");
-  if (nextPending) {
-    // Check if it depends on anything incomplete
-    if (!nextPending.depends_on || tasks.find(t => t.id === nextPending.depends_on)?.status === "completed") {
-      await supabase.from("blueprint_tasks").update({ status: "in_progress" }).eq("id", nextPending.id);
+  
+  // Find next pending task whose dependencies are all met
+  for (const t of tasks) {
+    if (t.status !== "pending") continue;
+    if (t.depends_on) {
+      const dep = tasks.find(d => d.id === t.depends_on);
+      if (!dep || dep.status !== "completed") continue;
     }
-  } else {
-    // All tasks done - mark blueprint as completed
-    const allDone = tasks.every(t => t.id === taskId || t.status === "completed" || t.status === "skipped");
-    if (allDone) {
-      await supabase.from("blueprints").update({ status: "completed", updated_at: new Date().toISOString() }).eq("id", blueprintId);
-    }
+    await supabase.from("blueprint_tasks").update({ status: "in_progress" }).eq("id", t.id);
+    break;
+  }
+
+  // Check if all tasks done
+  const allDone = tasks.every(t => t.id === taskId || t.status === "completed" || t.status === "skipped");
+  if (allDone) {
+    await supabase.from("blueprints").update({ status: "completed", updated_at: new Date().toISOString() }).eq("id", blueprintId);
+  }
+}
+
+// Check if a task can be completed (all dependencies met)
+export function canCompleteTask(task: BlueprintTask, allTasks: BlueprintTask[]): boolean {
+  if (task.status === "completed" || task.status === "skipped") return false;
+  if (!task.depends_on) return true;
+  const dep = allTasks.find(t => t.id === task.depends_on);
+  return dep?.status === "completed" || false;
+}
+
+// Reopen blueprint for another round of action after review
+export async function reopenBlueprint(blueprintId: string) {
+  // Reset all tasks to pending
+  await supabase
+    .from("blueprint_tasks")
+    .update({ status: "pending", output: "", completed_at: null })
+    .eq("blueprint_id", blueprintId);
+  
+  // Reset blueprint to in_progress and clear reviews
+  await supabase.from("blueprints").update({
+    status: "in_progress",
+    ai_summary: "",
+    ai_review_local: "",
+    ai_review_broad: "",
+    updated_at: new Date().toISOString(),
+  }).eq("id", blueprintId);
+
+  // Auto-start first task
+  const { data: tasks } = await supabase
+    .from("blueprint_tasks")
+    .select("id")
+    .eq("blueprint_id", blueprintId)
+    .order("sort_order")
+    .limit(1);
+  if (tasks && tasks.length > 0) {
+    await supabase.from("blueprint_tasks").update({ status: "in_progress" }).eq("id", tasks[0].id);
   }
 }
 
