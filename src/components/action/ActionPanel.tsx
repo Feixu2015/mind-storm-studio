@@ -63,6 +63,7 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
     if (updated) setActiveBlueprint(updated);
     const t = await loadBlueprintTasks(activeBlueprint.id);
     setTasks(t);
+    await refresh();
     toast({ title: "蓝图已确认，开始执行" });
   };
 
