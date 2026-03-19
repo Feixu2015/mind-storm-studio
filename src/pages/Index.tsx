@@ -1,4 +1,5 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
@@ -13,6 +14,7 @@ import { linkBlueprintConversation } from "@/lib/blueprintDb";
 type AppMode = "think" | "action";
 
 const Index = () => {
+  const [searchParams] = useSearchParams();
   const {
     conversations,
     activeConversationId,
@@ -38,6 +40,14 @@ const Index = () => {
   const [graphOpen, setGraphOpen] = useState(false);
   const [appMode, setAppMode] = useState<AppMode>("think");
 
+  // 自动加载URL参数中的对话
+  useEffect(() => {
+    const conversationId = searchParams.get('conversationId');
+    if (conversationId && !activeConversationId) {
+      selectConversation(conversationId);
+    }
+  }, [searchParams, activeConversationId, selectConversation]);
+
   const handleBranch = (messageIndex: number) => {
     if (tree) createBranch(tree.activeNodeId, messageIndex);
   };
@@ -57,6 +67,13 @@ const Index = () => {
   };
 
   const handleGraphNavigate = async (conversationId: string) => {
+    await selectConversation(conversationId);
+    setAppMode("think");
+    setSidebarTab("tree");
+  };
+
+  // 创建一个处理来源对话链接的函数
+  const handleNavigateToSourceConversation = async (conversationId: string) => {
     await selectConversation(conversationId);
     setAppMode("think");
     setSidebarTab("tree");
@@ -254,6 +271,7 @@ const Index = () => {
             <ActionPanel
               conversations={conversations}
               onCreateThinkSession={handleCreateThinkFromBlueprint}
+              onSelectConversation={handleNavigateToSourceConversation}
             />
           )}
         </div>

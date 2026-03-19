@@ -17,7 +17,13 @@ serve(async (req) => {
     let userPrompt = "";
 
     if (action === "generate_blueprint") {
-      systemPrompt = `你是一位战略行动规划师。根据用户提供的对话上下文和意图，生成一份详细的行动蓝图。`;
+      systemPrompt = `你是一位战略行动规划师。根据用户提供的对话上下文和意图，生成一份详细的行动蓝图。
+      
+重要说明：
+- 行动蓝图应包含多个逻辑阶段（Phase），每个阶段有明确的目标和主题
+- 每个阶段下包含具体的可执行任务（Task）
+- 阶段是逻辑分组，不是具体任务；任务才是需要用户执行的具体行动项
+- 任务应该有清晰的标题和详细描述，便于用户理解和执行`;
       userPrompt = `基于以下对话上下文和意图，生成行动蓝图。
 
 意图：${messages.intent}
@@ -25,7 +31,7 @@ serve(async (req) => {
 对话上下文：
 ${messages.context}
 
-请使用以下JSON格式返回（不要包含markdown代码块标记）：
+请使用以下JSON format返回（不要包含```\s*```）：
 {
   "title": "蓝图标题",
   "significance": "意义：为什么要做这件事，它的价值和影响",
@@ -34,8 +40,14 @@ ${messages.context}
   "external_conditions": "外部条件：需要的外部资源、环境、合作等",
   "internal_conditions": "内部条件：需要的内部能力、知识、心态等",
   "result_evaluation": "结果评估：如何衡量成功，评估标准和指标",
-  "tasks": [
-    {"title": "任务标题", "description": "任务描述", "auto_advance": true}
+  "phases": [
+    {
+      "title": "阶段标题（如：深度自我审视与理解）",
+      "description": "阶段描述：这个阶段的目标和意义",
+      "tasks": [
+        {"title": "任务标题", "description": "任务描述", "auto_advance": true}
+      ]
+    }
   ]
 }`;
     } else if (action === "review_results") {
@@ -51,7 +63,7 @@ ${messages.context}
 各任务完成情况：
 ${taskResults}
 
-请使用以下JSON格式返回（不要包含markdown代码块标记）：
+请使用以下JSON format返回（不要包含```\s*```）：
 {
   "summary": "总结概述",
   "review_local": "第一层评估：从结果本身客观评判",
@@ -99,7 +111,7 @@ ${taskResults}
     // Try to parse JSON from content
     let parsed;
     try {
-      // Strip markdown code block if present
+      // Strip```\s*``` if present
       const cleaned = content.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
       parsed = JSON.parse(cleaned);
     } catch {

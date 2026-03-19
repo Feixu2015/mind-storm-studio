@@ -1,16 +1,23 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   Plus, Loader2, CheckCircle2, Circle, Clock,
   PlayCircle, FileText, ArrowRight, Trash2, MessageSquare,
   Target, Lightbulb, MapPin, Shield, BarChart3, X, Sparkles,
-  ChevronDown, ChevronUp, RotateCcw, Lock
+  ChevronDown, ChevronUp, RotateCcw, Lock, LinkIcon
 } from "lucide-react";
 import {
-  Blueprint, BlueprintTask, loadBlueprints, loadBlueprintTasks,
+  Blueprint, BlueprintTask, BlueprintSource, loadBlueprints, loadBlueprintTasks,
   loadBlueprint, confirmBlueprint, completeTask, reviewBlueprint,
   deleteBlueprint, createBlueprint, linkBlueprintConversation,
-  canCompleteTask, reopenBlueprint,
+  canCompleteTask, reopenBlueprint, regenerateBlueprint, loadBlueprintSources,
 } from "@/lib/blueprintDb";
 import type { ConversationSummary } from "@/lib/chatDb";
 import { toast } from "@/hooks/use-toast";
@@ -41,13 +48,24 @@ const GUIDE_STEPS = [
 
 type GuideStep = typeof GUIDE_STEPS[number]["key"];
 
-export default function ActionPanel({ conversations, onCreateThinkSession }: ActionPanelProps) {
+export function ActionPanel({ 
+  conversations, 
+  onCreateThinkSession,
+  onSelectConversation 
+}: { 
+  conversations: ConversationSummary[]; 
+  onCreateThinkSession: (blueprintId: string) => void;
+  onSelectConversation: (conversationId: string) => void;
+}) {
   const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
-  const [loading, setLoading] = useState(true);
   const [activeBlueprint, setActiveBlueprint] = useState<Blueprint | null>(null);
   const [tasks, setTasks] = useState<BlueprintTask[]>([]);
+  const [sources, setSources] = useState<BlueprintSource[]>([]);
+  const [loading, setLoading] = useState(true);
   const [showCreator, setShowCreator] = useState(false);
   const [creating, setCreating] = useState(false);
+  // 添加所有对话的引用，用于获取对话标题
+  const allConversations = useRef<ConversationSummary[]>(conversations);
 
   const refresh = useCallback(async () => {
     try {
@@ -63,6 +81,9 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
     setActiveBlueprint(bp);
     const t = await loadBlueprintTasks(bp.id);
     setTasks(t);
+    // 加载来源对话
+    const s = await loadBlueprintSources(bp.id);
+    setSources(s);
   }, []);
 
   const refreshActive = useCallback(async () => {
@@ -71,6 +92,9 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
     if (updated) setActiveBlueprint(updated);
     const t = await loadBlueprintTasks(activeBlueprint.id);
     setTasks(t);
+    // 刷新来源对话
+    const s = await loadBlueprintSources(activeBlueprint.id);
+    setSources(s);
     await refresh();
   }, [activeBlueprint, refresh]);
 
@@ -118,6 +142,24 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
   const handleThinkAgain = async () => {
     if (!activeBlueprint) return;
     onCreateThinkSession(activeBlueprint.id);
+  };
+
+  const handleRegenerate = async () => {
+    if (!activeBlueprint) return;
+    try {
+      toast({ title: "正在重新生成行动蓝图..." });
+      const newBlueprintId = await regenerateBlueprint(activeBlueprint.id);
+      await refresh();
+      const newBlueprint = await loadBlueprint(newBlueprintId);
+      if (newBlueprint) {
+        setActiveBlueprint(newBlueprint);
+        const t = await loadBlueprintTasks(newBlueprintId);
+        setTasks(t);
+        toast({ title: "行动蓝图已重新生成" });
+      }
+    } catch (e: any) {
+      toast({ title: "重新生成失败", description: e.message, variant: "destructive" });
+    }
   };
 
   return (
@@ -177,12 +219,16 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
         {activeBlueprint ? (
           <BlueprintDetail
             blueprint={activeBlueprint}
+            sources={sources}
+            allConversations={allConversations.current}
             tasks={tasks}
             onConfirm={handleConfirm}
+            onRegenerate={handleRegenerate}
             onCompleteTask={handleCompleteTask}
             onReview={handleReview}
             onReopen={handleReopen}
             onThinkAgain={handleThinkAgain}
+            onSelectConversation={onSelectConversation}
           />
         ) : (
           <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
@@ -225,21 +271,30 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
 
 function BlueprintDetail({
   blueprint: bp,
+  sources,
+  allConversations,
   tasks,
   onConfirm,
+  onRegenerate,
   onCompleteTask,
   onReview,
   onReopen,
   onThinkAgain,
+  onSelectConversation, // 添加选择对话函数
 }: {
   blueprint: Blueprint;
+  sources: BlueprintSource[];
+  allConversations: ConversationSummary[];
   tasks: BlueprintTask[];
   onConfirm: () => void;
+  onRegenerate: () => void;
   onCompleteTask: (taskId: string, output: string) => void;
   onReview: () => void;
   onReopen: () => void;
   onThinkAgain: () => void;
+  onSelectConversation: (conversationId: string) => void; // 添加类型定义
 }) {
+
   // Determine which step is active based on status
   const getActiveStep = (): GuideStep => {
     if (bp.status === "draft") return "overview";
@@ -285,6 +340,36 @@ function BlueprintDetail({
           <span className="text-[10px] text-muted-foreground">
             {new Date(bp.created_at).toLocaleDateString("zh-CN")}
           </span>
+          {sources && sources.length > 0 && (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <LinkIcon className="w-4 h-4 text-muted-foreground cursor-pointer hover:text-foreground" />
+                </TooltipTrigger>
+                <TooltipContent side="right" className="max-w-[300px]">
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium">来源对话：</p>
+                    {sources.map((source) => {
+                      const conversation = allConversations.find(conv => conv.id === source.conversation_id);
+                      return (
+                        <button
+                          key={source.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectConversation(source.conversation_id);
+                          }}
+                          className="text-xs text-primary hover:underline block text-left w-full"
+                        >
+                          {conversation ? conversation.title : `对话 ${source.conversation_id.substring(0, 8)}...`}
+                        </button>
+                      );
+
+                    })}
+                  </div>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
         </div>
         {bp.intent && (
           <p className="text-xs text-muted-foreground mt-2 bg-secondary rounded-lg p-3">💡 意图：{bp.intent}</p>
@@ -307,6 +392,8 @@ function BlueprintDetail({
                   ? "bg-primary/10 text-primary"
                   : status === "done"
                   ? "bg-secondary/50 text-foreground hover:bg-secondary"
+                  : status === "active"
+                  ? "bg-secondary/30 text-foreground hover:bg-secondary/50 cursor-pointer"
                   : "text-muted-foreground/40 cursor-not-allowed"
               } ${i > 0 ? "border-l border-border" : ""}`}
             >
@@ -334,7 +421,7 @@ function BlueprintDetail({
         >
           {currentStep === "overview" && <StepOverview bp={bp} />}
           {currentStep === "plan" && (
-            <StepPlan bp={bp} onConfirm={onConfirm} />
+            <StepPlan bp={bp} onConfirm={onConfirm} onRegenerate={onRegenerate} />
           )}
           {currentStep === "tasks" && (
             <StepTasks tasks={tasks} bp={bp} onCompleteTask={onCompleteTask} />
@@ -386,7 +473,7 @@ function StepOverview({ bp }: { bp: Blueprint }) {
 }
 
 /* ─── Step: Plan ─── */
-function StepPlan({ bp, onConfirm }: { bp: Blueprint; onConfirm: () => void }) {
+function StepPlan({ bp, onConfirm, onRegenerate }: { bp: Blueprint; onConfirm: () => void; onRegenerate: () => void }) {
   const sections = [
     { icon: ArrowRight, label: "行动指南", content: bp.action_guide },
     { icon: Shield, label: "外部条件", content: bp.external_conditions },
@@ -411,7 +498,14 @@ function StepPlan({ bp, onConfirm }: { bp: Blueprint; onConfirm: () => void }) {
         </div>
       ))}
       {bp.status === "draft" && (
-        <div className="pt-4 border-t border-border">
+        <div className="pt-4 border-t border-border flex gap-2">
+          <button
+            onClick={onRegenerate}
+            className="flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-secondary text-foreground text-xs font-medium hover:bg-secondary/80 transition-colors"
+          >
+            <Sparkles className="w-4 h-4" />
+            重新生成行动蓝图及规划
+          </button>
           <button
             onClick={onConfirm}
             className="flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors"
@@ -438,8 +532,23 @@ function StepTasks({
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [taskOutput, setTaskOutput] = useState("");
 
-  const completedCount = tasks.filter(t => t.status === "completed").length;
-  const progress = tasks.length > 0 ? Math.round((completedCount / tasks.length) * 100) : 0;
+  // Group tasks by phase, with fallback for missing phase field
+  const tasksWithPhase = tasks.map(task => ({
+    ...task,
+    phase: task.phase || "默认阶段"  // 如果数据库中没有phase字段，使用默认值
+  }));
+
+  const tasksByPhase = tasksWithPhase.reduce((acc, task) => {
+    if (!acc[task.phase]) {
+      acc[task.phase] = [];
+    }
+    acc[task.phase].push(task);
+    return acc;
+  }, {} as Record<string, BlueprintTask[]>);
+
+  const phases = Object.keys(tasksByPhase);
+  const completedCount = tasksWithPhase.filter(t => t.status === "completed").length;
+  const progress = tasksWithPhase.length > 0 ? Math.round((completedCount / tasksWithPhase.length) * 100) : 0;
 
   return (
     <div className="space-y-4">
@@ -447,7 +556,7 @@ function StepTasks({
         <h3 className="text-sm font-semibold flex items-center gap-2">
           <FileText className="w-4 h-4 text-primary" /> 任务执行
         </h3>
-        <span className="text-[10px] text-muted-foreground">{completedCount}/{tasks.length} 已完成</span>
+        <span className="text-[10px] text-muted-foreground">{completedCount}/{tasksWithPhase.length} 已完成</span>
       </div>
 
       {/* Progress bar */}
@@ -458,106 +567,123 @@ function StepTasks({
         />
       </div>
 
-      <div className="space-y-2">
-        {tasks.map((task, idx) => {
-          const canComplete = canCompleteTask(task, tasks);
-          const isEditing = editingTaskId === task.id;
-          const isLocked = !canComplete && task.status !== "completed";
+      {/* Handle case when there are no tasks */}
+      {tasksWithPhase.length === 0 ? (
+        <div className="text-center py-8 text-muted-foreground">
+          <FileText className="w-8 h-8 mx-auto mb-2 opacity-30" />
+          <p className="text-xs">暂无任务</p>
+          <p className="text-[10px] mt-1">这可能是因为蓝图创建时AI未生成任务</p>
+        </div>
+      ) : (
+        /* Grouped by phase */
+        phases.map(phase => (
+          <div key={phase} className="space-y-2">
+            <h4 className="text-xs font-semibold text-muted-foreground pl-2 border-l-2 border-primary/50">
+              {phase}
+            </h4>
+            {tasksByPhase[phase].map((task, idx) => {
+              const canComplete = canCompleteTask(task, tasksWithPhase);
+              const isEditing = editingTaskId === task.id;
+              const isLocked = !canComplete && task.status !== "completed";
 
-          const statusIcon = task.status === "completed" ? CheckCircle2
-            : task.status === "in_progress" ? PlayCircle
-            : task.status === "skipped" ? Clock
-            : isLocked ? Lock : Circle;
-          const StatusIcon = statusIcon;
+              const statusIcon = task.status === "completed" ? CheckCircle2
+                : task.status === "in_progress" ? PlayCircle
+                : task.status === "skipped" ? Clock
+                : isLocked ? Lock : Circle;
+              const StatusIcon = statusIcon;
 
-          return (
-            <div
-              key={task.id}
-              className={`border rounded-lg p-3 transition-colors ${
-                task.status === "completed"
-                  ? "border-green-500/20 bg-green-500/5"
-                  : task.status === "in_progress"
-                  ? "border-primary/30 bg-primary/5"
-                  : isLocked
-                  ? "border-border opacity-50"
-                  : "border-border"
-              }`}
-            >
-              <div className="flex items-start gap-2">
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[10px] text-muted-foreground font-mono w-4 text-center">{idx + 1}</span>
-                  <StatusIcon className={`w-4 h-4 shrink-0 ${
-                    task.status === "completed" ? "text-green-400" :
-                    task.status === "in_progress" ? "text-yellow-400" :
-                    "text-muted-foreground"
-                  }`} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium">{task.title}</p>
-                  {task.description && (
-                    <p className="text-[10px] text-muted-foreground mt-0.5">{task.description}</p>
-                  )}
-                  {task.depends_on && (
-                    <p className="text-[10px] text-muted-foreground/60 mt-0.5 italic">
-                      依赖: 任务 {tasks.findIndex(t => t.id === task.depends_on) + 1}
-                    </p>
-                  )}
-
-                  {/* Show output if completed */}
-                  {task.output && task.status === "completed" && (
-                    <div className="mt-2 text-[10px] bg-secondary rounded p-2 text-foreground">
-                      <span className="text-muted-foreground font-medium">输出：</span>{task.output}
+              return (
+                <div
+                  key={task.id}
+                  className={`border rounded-lg p-3 transition-colors ${
+                    task.status === "completed"
+                      ? "border-green-500/20 bg-green-500/5"
+                      : task.status === "in_progress"
+                      ? "border-primary/30 bg-primary/5"
+                      : isLocked
+                      ? "border-border opacity-50"
+                      : "border-border"
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="text-[10px] text-muted-foreground font-mono w-4 text-center">
+                        {tasksWithPhase.findIndex(t => t.id === task.id) + 1}
+                      </span>
+                      <StatusIcon className={`w-4 h-4 shrink-0 ${
+                        task.status === "completed" ? "text-green-400" :
+                        task.status === "in_progress" ? "text-yellow-400" :
+                        "text-muted-foreground"
+                      }`} />
                     </div>
-                  )}
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium">{task.title}</p>
+                      {task.description && (
+                        <p className="text-[10px] text-muted-foreground mt-0.5">{task.description}</p>
+                      )}
+                      {task.depends_on && (
+                        <p className="text-[10px] text-muted-foreground/60 mt-0.5 italic">
+                          依赖: 任务 {tasksWithPhase.findIndex(t => t.id === task.depends_on) + 1}
+                        </p>
+                      )}
 
-                  {/* Complete button - only when dependencies met and task is in_progress */}
-                  {task.status === "in_progress" && canComplete && !isEditing && (
-                    <button
-                      onClick={() => { setEditingTaskId(task.id); setTaskOutput(task.output || ""); }}
-                      className="mt-2 text-[10px] text-primary hover:underline"
-                    >
-                      填写结果并完成
-                    </button>
-                  )}
+                      {/* Show output if completed */}
+                      {task.output && task.status === "completed" && (
+                        <div className="mt-2 text-[10px] bg-secondary rounded p-2 text-foreground">
+                          <span className="text-muted-foreground font-medium">输出：</span>{task.output}
+                        </div>
+                      )}
 
-                  {/* Edit form */}
-                  {isEditing && (
-                    <div className="mt-2 space-y-2">
-                      <textarea
-                        value={taskOutput}
-                        onChange={(e) => setTaskOutput(e.target.value)}
-                        placeholder="输入任务输出/结果..."
-                        className="w-full text-xs bg-secondary border border-border rounded-lg p-2 resize-none h-20 focus:outline-none focus:ring-1 focus:ring-ring"
-                      />
-                      <div className="flex gap-2">
+                      {/* Complete button - only when dependencies met and task is in_progress */}
+                      {task.status === "in_progress" && canComplete && !isEditing && (
                         <button
-                          onClick={() => {
-                            if (!taskOutput.trim()) {
-                              toast({ title: "请填写任务输出", variant: "destructive" });
-                              return;
-                            }
-                            onCompleteTask(task.id, taskOutput);
-                            setEditingTaskId(null);
-                          }}
-                          className="text-[10px] px-3 py-1 rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
+                          onClick={() => { setEditingTaskId(task.id); setTaskOutput(task.output || ""); }}
+                          className="mt-2 text-[10px] text-primary hover:underline"
                         >
-                          完成任务
+                          填写输出结果
                         </button>
-                        <button
-                          onClick={() => setEditingTaskId(null)}
-                          className="text-[10px] px-3 py-1 rounded-md bg-secondary text-muted-foreground hover:text-foreground"
-                        >
-                          取消
-                        </button>
-                      </div>
+                      )}
+
+                      {/* Edit form - simplified to only focus on output/result */}
+                      {isEditing && (
+                        <div className="mt-2 space-y-2">
+                          <textarea
+                            value={taskOutput}
+                            onChange={(e) => setTaskOutput(e.target.value)}
+                            placeholder="输入任务的输出/结果..."
+                            className="w-full text-xs bg-secondary border border-border rounded-lg p-2 resize-none h-20 focus:outline-none focus:ring-1 focus:ring-ring"
+                          />
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => {
+                                if (!taskOutput.trim()) {
+                                  toast({ title: "请填写任务输出", variant: "destructive" });
+                                  return;
+                                }
+                                onCompleteTask(task.id, taskOutput);
+                                setEditingTaskId(null);
+                              }}
+                              className="text-[10px] px-3 py-1 rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
+                            >
+                              完成任务
+                            </button>
+                            <button
+                              onClick={() => setEditingTaskId(null)}
+                              className="text-[10px] px-3 py-1 rounded-md bg-secondary text-muted-foreground hover:text-foreground"
+                            >
+                              取消
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </div>
                 </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+              );
+            })}
+          </div>
+        ))
+      )}
 
       {bp.status === "completed" && (
         <div className="pt-3 text-center">
@@ -656,6 +782,8 @@ function StepReview({
     </div>
   );
 }
+
+export default ActionPanel;
 
 /* ─── Blueprint Creator Modal ─── */
 function BlueprintCreator({
