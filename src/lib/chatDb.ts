@@ -22,6 +22,7 @@ export async function loadConversations(): Promise<ConversationSummary[]> {
   const { data, error } = await supabase
     .from("conversations")
     .select("id, title, created_at, updated_at")
+    .is("deleted_at", null)
     .order("updated_at", { ascending: false });
 
   if (error) throw error;
@@ -127,9 +128,20 @@ export async function updateConversationTitle(id: string, title: string) {
     .eq("id", id);
 }
 
-// Delete a conversation
+// Soft-delete a conversation (move to trash)
 export async function deleteConversation(id: string) {
-  await supabase.from("conversations").delete().eq("id", id);
+  await supabase
+    .from("conversations")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("id", id);
+}
+
+// Restore a soft-deleted conversation
+export async function restoreConversation(id: string) {
+  await supabase
+    .from("conversations")
+    .update({ deleted_at: null })
+    .eq("id", id);
 }
 
 // Create a branch node

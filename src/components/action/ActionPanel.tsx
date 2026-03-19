@@ -1,14 +1,16 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Plus, Loader2, ChevronRight, CheckCircle2, Circle, Clock,
+  Plus, Loader2, CheckCircle2, Circle, Clock,
   PlayCircle, FileText, ArrowRight, Trash2, MessageSquare,
-  Target, Lightbulb, MapPin, Shield, BarChart3, X, Sparkles
+  Target, Lightbulb, MapPin, Shield, BarChart3, X, Sparkles,
+  ChevronDown, ChevronUp, RotateCcw, Lock
 } from "lucide-react";
 import {
   Blueprint, BlueprintTask, loadBlueprints, loadBlueprintTasks,
   loadBlueprint, confirmBlueprint, completeTask, reviewBlueprint,
   deleteBlueprint, createBlueprint, linkBlueprintConversation,
+  canCompleteTask, reopenBlueprint,
 } from "@/lib/blueprintDb";
 import type { ConversationSummary } from "@/lib/chatDb";
 import { toast } from "@/hooks/use-toast";
@@ -28,9 +30,16 @@ const STATUS_COLORS: Record<string, string> = {
   in_progress: "text-yellow-400", completed: "text-green-400",
   reviewed: "text-primary",
 };
-const TASK_STATUS_ICONS: Record<string, typeof Circle> = {
-  pending: Circle, in_progress: PlayCircle, completed: CheckCircle2, skipped: Clock,
-};
+
+// Guided steps for the blueprint detail
+const GUIDE_STEPS = [
+  { key: "overview", label: "蓝图概览", icon: Target },
+  { key: "plan", label: "行动规划", icon: MapPin },
+  { key: "tasks", label: "任务执行", icon: FileText },
+  { key: "review", label: "AI 评审", icon: Sparkles },
+] as const;
+
+type GuideStep = typeof GUIDE_STEPS[number]["key"];
 
 export default function ActionPanel({ conversations, onCreateThinkSession }: ActionPanelProps) {
   const [blueprints, setBlueprints] = useState<Blueprint[]>([]);
@@ -56,25 +65,26 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
     setTasks(t);
   }, []);
 
-  const handleConfirm = async () => {
+  const refreshActive = useCallback(async () => {
     if (!activeBlueprint) return;
-    await confirmBlueprint(activeBlueprint.id);
     const updated = await loadBlueprint(activeBlueprint.id);
     if (updated) setActiveBlueprint(updated);
     const t = await loadBlueprintTasks(activeBlueprint.id);
     setTasks(t);
     await refresh();
+  }, [activeBlueprint, refresh]);
+
+  const handleConfirm = async () => {
+    if (!activeBlueprint) return;
+    await confirmBlueprint(activeBlueprint.id);
+    await refreshActive();
     toast({ title: "蓝图已确认，开始执行" });
   };
 
   const handleCompleteTask = async (taskId: string, output: string) => {
     if (!activeBlueprint) return;
     await completeTask(taskId, output, activeBlueprint.id);
-    const updated = await loadBlueprint(activeBlueprint.id);
-    if (updated) setActiveBlueprint(updated);
-    const t = await loadBlueprintTasks(activeBlueprint.id);
-    setTasks(t);
-    await refresh();
+    await refreshActive();
   };
 
   const handleReview = async () => {
@@ -82,13 +92,18 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
     toast({ title: "正在生成评审..." });
     try {
       await reviewBlueprint(activeBlueprint.id);
-      const updated = await loadBlueprint(activeBlueprint.id);
-      if (updated) setActiveBlueprint(updated);
-      await refresh();
+      await refreshActive();
       toast({ title: "评审完成" });
     } catch (e: any) {
       toast({ title: "评审失败", description: e.message, variant: "destructive" });
     }
+  };
+
+  const handleReopen = async () => {
+    if (!activeBlueprint) return;
+    await reopenBlueprint(activeBlueprint.id);
+    await refreshActive();
+    toast({ title: "已重新开启行动，任务已重置" });
   };
 
   const handleDelete = async (id: string) => {
@@ -107,7 +122,7 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
 
   return (
     <div className="flex h-full">
-      {/* Blueprint list */}
+      {/* Blueprint list sidebar */}
       <div className="w-[280px] border-r border-border flex flex-col shrink-0">
         <div className="p-3 border-b border-border flex items-center justify-between">
           <span className="text-xs font-semibold tracking-wide">行动蓝图</span>
@@ -127,7 +142,6 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
             <div className="text-center py-8">
               <Target className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
               <p className="text-xs text-muted-foreground">暂无蓝图</p>
-              <p className="text-[10px] text-muted-foreground/60 mt-1">选择对话创建行动蓝图</p>
             </div>
           ) : (
             blueprints.map((bp) => (
@@ -158,7 +172,7 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
         </div>
       </div>
 
-      {/* Blueprint detail */}
+      {/* Blueprint detail - guided layout */}
       <div className="flex-1 min-w-0 overflow-y-auto">
         {activeBlueprint ? (
           <BlueprintDetail
@@ -167,6 +181,7 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
             onConfirm={handleConfirm}
             onCompleteTask={handleCompleteTask}
             onReview={handleReview}
+            onReopen={handleReopen}
             onThinkAgain={handleThinkAgain}
           />
         ) : (
@@ -206,12 +221,15 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
   );
 }
 
+/* ─── Guided Blueprint Detail ─── */
+
 function BlueprintDetail({
   blueprint: bp,
   tasks,
   onConfirm,
   onCompleteTask,
   onReview,
+  onReopen,
   onThinkAgain,
 }: {
   blueprint: Blueprint;
@@ -219,149 +237,362 @@ function BlueprintDetail({
   onConfirm: () => void;
   onCompleteTask: (taskId: string, output: string) => void;
   onReview: () => void;
+  onReopen: () => void;
   onThinkAgain: () => void;
 }) {
-  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
-  const [taskOutput, setTaskOutput] = useState("");
+  // Determine which step is active based on status
+  const getActiveStep = (): GuideStep => {
+    if (bp.status === "draft") return "overview";
+    if (bp.status === "confirmed" || bp.status === "in_progress") return "tasks";
+    if (bp.status === "completed") return "review";
+    if (bp.status === "reviewed") return "review";
+    return "overview";
+  };
 
-  const sections = [
-    { icon: Lightbulb, label: "意义", content: bp.significance },
-    { icon: MapPin, label: "核心概念", content: bp.concepts },
-    { icon: ArrowRight, label: "行动指南", content: bp.action_guide },
-    { icon: Shield, label: "外部条件", content: bp.external_conditions },
-    { icon: Shield, label: "内部条件", content: bp.internal_conditions },
-    { icon: BarChart3, label: "结果评估", content: bp.result_evaluation },
-  ];
+  const [currentStep, setCurrentStep] = useState<GuideStep>(getActiveStep());
+
+  useEffect(() => {
+    setCurrentStep(getActiveStep());
+  }, [bp.status]);
+
+  const stepIndex = GUIDE_STEPS.findIndex(s => s.key === currentStep);
+
+  const stepStatus = (key: GuideStep): "done" | "active" | "locked" => {
+    const idx = GUIDE_STEPS.findIndex(s => s.key === key);
+    if (key === "overview") return "done";
+    if (key === "plan") {
+      return bp.status === "draft" ? "active" : "done";
+    }
+    if (key === "tasks") {
+      if (bp.status === "draft") return "locked";
+      if (bp.status === "in_progress" || bp.status === "confirmed") return "active";
+      return "done";
+    }
+    if (key === "review") {
+      if (["draft", "confirmed", "in_progress"].includes(bp.status)) return "locked";
+      return bp.status === "reviewed" ? "done" : "active";
+    }
+    return "locked";
+  };
 
   return (
     <div className="max-w-3xl mx-auto p-6">
+      {/* Header */}
       <div className="mb-6">
         <h2 className="text-lg font-semibold mb-1">{bp.title}</h2>
         <div className="flex items-center gap-3">
-          <span className={`text-xs ${STATUS_COLORS[bp.status]}`}>
-            {STATUS_LABELS[bp.status]}
-          </span>
+          <span className={`text-xs ${STATUS_COLORS[bp.status]}`}>{STATUS_LABELS[bp.status]}</span>
           <span className="text-[10px] text-muted-foreground">
             {new Date(bp.created_at).toLocaleDateString("zh-CN")}
           </span>
         </div>
         {bp.intent && (
-          <p className="text-xs text-muted-foreground mt-2 bg-secondary rounded-lg p-3">
-            💡 意图：{bp.intent}
-          </p>
+          <p className="text-xs text-muted-foreground mt-2 bg-secondary rounded-lg p-3">💡 意图：{bp.intent}</p>
         )}
       </div>
 
-      {/* Blueprint sections */}
-      <div className="space-y-3 mb-8">
-        {sections.map(({ icon: Icon, label, content }) =>
-          content ? (
-            <div key={label} className="border border-border rounded-lg p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <Icon className="w-4 h-4 text-primary" />
-                <span className="text-xs font-semibold">{label}</span>
-              </div>
-              <div className="text-xs text-muted-foreground leading-relaxed chat-prose">
-                <ReactMarkdown>{content}</ReactMarkdown>
-              </div>
+      {/* Stepper navigation */}
+      <div className="flex items-center gap-0 mb-8 border border-border rounded-xl overflow-hidden">
+        {GUIDE_STEPS.map((step, i) => {
+          const status = stepStatus(step.key);
+          const Icon = step.icon;
+          const isActive = currentStep === step.key;
+          return (
+            <button
+              key={step.key}
+              onClick={() => status !== "locked" && setCurrentStep(step.key)}
+              disabled={status === "locked"}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-3 px-2 text-xs font-medium transition-colors relative ${
+                isActive
+                  ? "bg-primary/10 text-primary"
+                  : status === "done"
+                  ? "bg-secondary/50 text-foreground hover:bg-secondary"
+                  : "text-muted-foreground/40 cursor-not-allowed"
+              } ${i > 0 ? "border-l border-border" : ""}`}
+            >
+              {status === "done" && !isActive ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-green-400" />
+              ) : status === "locked" ? (
+                <Lock className="w-3.5 h-3.5" />
+              ) : (
+                <Icon className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">{step.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Step content */}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={currentStep}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.2 }}
+        >
+          {currentStep === "overview" && <StepOverview bp={bp} />}
+          {currentStep === "plan" && (
+            <StepPlan bp={bp} onConfirm={onConfirm} />
+          )}
+          {currentStep === "tasks" && (
+            <StepTasks tasks={tasks} bp={bp} onCompleteTask={onCompleteTask} />
+          )}
+          {currentStep === "review" && (
+            <StepReview
+              bp={bp}
+              tasks={tasks}
+              onReview={onReview}
+              onReopen={onReopen}
+              onThinkAgain={onThinkAgain}
+            />
+          )}
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/* ─── Step: Overview ─── */
+function StepOverview({ bp }: { bp: Blueprint }) {
+  const sections = [
+    { icon: Lightbulb, label: "意义", content: bp.significance },
+    { icon: MapPin, label: "核心概念", content: bp.concepts },
+  ].filter(s => s.content);
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-semibold flex items-center gap-2">
+        <Target className="w-4 h-4 text-primary" /> 蓝图概览
+      </h3>
+      {sections.length === 0 ? (
+        <p className="text-xs text-muted-foreground">暂无概览内容</p>
+      ) : (
+        sections.map(({ icon: Icon, label, content }) => (
+          <div key={label} className="border border-border rounded-lg p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <Icon className="w-4 h-4 text-primary" />
+              <span className="text-xs font-semibold">{label}</span>
             </div>
-          ) : null
-        )}
+            <div className="text-xs text-muted-foreground leading-relaxed chat-prose">
+              <ReactMarkdown>{content}</ReactMarkdown>
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+/* ─── Step: Plan ─── */
+function StepPlan({ bp, onConfirm }: { bp: Blueprint; onConfirm: () => void }) {
+  const sections = [
+    { icon: ArrowRight, label: "行动指南", content: bp.action_guide },
+    { icon: Shield, label: "外部条件", content: bp.external_conditions },
+    { icon: Shield, label: "内部条件", content: bp.internal_conditions },
+    { icon: BarChart3, label: "结果评估标准", content: bp.result_evaluation },
+  ].filter(s => s.content);
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-semibold flex items-center gap-2">
+        <MapPin className="w-4 h-4 text-primary" /> 行动规划
+      </h3>
+      {sections.map(({ icon: Icon, label, content }) => (
+        <div key={label} className="border border-border rounded-lg p-4">
+          <div className="flex items-center gap-2 mb-2">
+            <Icon className="w-4 h-4 text-primary" />
+            <span className="text-xs font-semibold">{label}</span>
+          </div>
+          <div className="text-xs text-muted-foreground leading-relaxed chat-prose">
+            <ReactMarkdown>{content}</ReactMarkdown>
+          </div>
+        </div>
+      ))}
+      {bp.status === "draft" && (
+        <div className="pt-4 border-t border-border">
+          <button
+            onClick={onConfirm}
+            className="flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            确认蓝图并开始执行
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ─── Step: Tasks ─── */
+function StepTasks({
+  tasks,
+  bp,
+  onCompleteTask,
+}: {
+  tasks: BlueprintTask[];
+  bp: Blueprint;
+  onCompleteTask: (taskId: string, output: string) => void;
+}) {
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [taskOutput, setTaskOutput] = useState("");
+
+  const completedCount = tasks.filter(t => t.status === "completed").length;
+  const progress = tasks.length > 0 ? Math.round((completedCount / tasks.length) * 100) : 0;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold flex items-center gap-2">
+          <FileText className="w-4 h-4 text-primary" /> 任务执行
+        </h3>
+        <span className="text-[10px] text-muted-foreground">{completedCount}/{tasks.length} 已完成</span>
       </div>
 
-      {/* Tasks */}
-      <div className="mb-8">
-        <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
-          <FileText className="w-4 h-4 text-primary" />
-          任务列表
-        </h3>
-        <div className="space-y-2">
-          {tasks.map((task) => {
-            const Icon = TASK_STATUS_ICONS[task.status] || Circle;
-            const isEditing = editingTaskId === task.id;
-            return (
-              <div key={task.id} className="border border-border rounded-lg p-3">
-                <div className="flex items-start gap-2">
-                  <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${
+      {/* Progress bar */}
+      <div className="w-full bg-secondary rounded-full h-1.5">
+        <div
+          className="bg-primary h-1.5 rounded-full transition-all duration-500"
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+
+      <div className="space-y-2">
+        {tasks.map((task, idx) => {
+          const canComplete = canCompleteTask(task, tasks);
+          const isEditing = editingTaskId === task.id;
+          const isLocked = !canComplete && task.status !== "completed";
+
+          const statusIcon = task.status === "completed" ? CheckCircle2
+            : task.status === "in_progress" ? PlayCircle
+            : task.status === "skipped" ? Clock
+            : isLocked ? Lock : Circle;
+          const StatusIcon = statusIcon;
+
+          return (
+            <div
+              key={task.id}
+              className={`border rounded-lg p-3 transition-colors ${
+                task.status === "completed"
+                  ? "border-green-500/20 bg-green-500/5"
+                  : task.status === "in_progress"
+                  ? "border-primary/30 bg-primary/5"
+                  : isLocked
+                  ? "border-border opacity-50"
+                  : "border-border"
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <span className="text-[10px] text-muted-foreground font-mono w-4 text-center">{idx + 1}</span>
+                  <StatusIcon className={`w-4 h-4 shrink-0 ${
                     task.status === "completed" ? "text-green-400" :
                     task.status === "in_progress" ? "text-yellow-400" :
                     "text-muted-foreground"
                   }`} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium">{task.title}</p>
-                    {task.description && (
-                      <p className="text-[10px] text-muted-foreground mt-0.5">{task.description}</p>
-                    )}
-                    {task.output && (
-                      <div className="mt-2 text-[10px] bg-secondary rounded p-2 text-foreground">
-                        <span className="text-muted-foreground">输出：</span>{task.output}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-medium">{task.title}</p>
+                  {task.description && (
+                    <p className="text-[10px] text-muted-foreground mt-0.5">{task.description}</p>
+                  )}
+                  {task.depends_on && (
+                    <p className="text-[10px] text-muted-foreground/60 mt-0.5 italic">
+                      依赖: 任务 {tasks.findIndex(t => t.id === task.depends_on) + 1}
+                    </p>
+                  )}
+
+                  {/* Show output if completed */}
+                  {task.output && task.status === "completed" && (
+                    <div className="mt-2 text-[10px] bg-secondary rounded p-2 text-foreground">
+                      <span className="text-muted-foreground font-medium">输出：</span>{task.output}
+                    </div>
+                  )}
+
+                  {/* Complete button - only when dependencies met and task is in_progress */}
+                  {task.status === "in_progress" && canComplete && !isEditing && (
+                    <button
+                      onClick={() => { setEditingTaskId(task.id); setTaskOutput(task.output || ""); }}
+                      className="mt-2 text-[10px] text-primary hover:underline"
+                    >
+                      填写结果并完成
+                    </button>
+                  )}
+
+                  {/* Edit form */}
+                  {isEditing && (
+                    <div className="mt-2 space-y-2">
+                      <textarea
+                        value={taskOutput}
+                        onChange={(e) => setTaskOutput(e.target.value)}
+                        placeholder="输入任务输出/结果..."
+                        className="w-full text-xs bg-secondary border border-border rounded-lg p-2 resize-none h-20 focus:outline-none focus:ring-1 focus:ring-ring"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => {
+                            if (!taskOutput.trim()) {
+                              toast({ title: "请填写任务输出", variant: "destructive" });
+                              return;
+                            }
+                            onCompleteTask(task.id, taskOutput);
+                            setEditingTaskId(null);
+                          }}
+                          className="text-[10px] px-3 py-1 rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
+                        >
+                          完成任务
+                        </button>
+                        <button
+                          onClick={() => setEditingTaskId(null)}
+                          className="text-[10px] px-3 py-1 rounded-md bg-secondary text-muted-foreground hover:text-foreground"
+                        >
+                          取消
+                        </button>
                       </div>
-                    )}
-                    {task.status === "in_progress" && !isEditing && (
-                      <button
-                        onClick={() => { setEditingTaskId(task.id); setTaskOutput(""); }}
-                        className="mt-2 text-[10px] text-primary hover:underline"
-                      >
-                        填写结果并完成
-                      </button>
-                    )}
-                    {isEditing && (
-                      <div className="mt-2 space-y-2">
-                        <textarea
-                          value={taskOutput}
-                          onChange={(e) => setTaskOutput(e.target.value)}
-                          placeholder="输入任务输出/结果..."
-                          className="w-full text-xs bg-secondary border border-border rounded-lg p-2 resize-none h-20 focus:outline-none focus:ring-1 focus:ring-ring"
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => { onCompleteTask(task.id, taskOutput); setEditingTaskId(null); }}
-                            className="text-[10px] px-3 py-1 rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
-                          >
-                            完成任务
-                          </button>
-                          <button
-                            onClick={() => setEditingTaskId(null)}
-                            className="text-[10px] px-3 py-1 rounded-md bg-secondary text-muted-foreground hover:text-foreground"
-                          >
-                            取消
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
-            );
-          })}
+            </div>
+          );
+        })}
+      </div>
+
+      {bp.status === "completed" && (
+        <div className="pt-3 text-center">
+          <p className="text-xs text-green-400 font-medium">✅ 所有任务已完成，可前往评审阶段</p>
         </div>
-      </div>
+      )}
+    </div>
+  );
+}
 
-      {/* Actions */}
-      <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-        {bp.status === "draft" && (
-          <button onClick={onConfirm} className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            确认蓝图并开始执行
-          </button>
-        )}
-        {bp.status === "completed" && (
-          <button onClick={onReview} className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors">
-            <Sparkles className="w-3.5 h-3.5" />
-            AI 评审结果
-          </button>
-        )}
-        {(bp.status === "reviewed" || bp.status === "completed") && (
-          <button onClick={onThinkAgain} className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-foreground text-xs font-medium hover:bg-secondary/80 transition-colors">
-            <MessageSquare className="w-3.5 h-3.5" />
-            基于此蓝图发起新思考
-          </button>
-        )}
-      </div>
+/* ─── Step: Review ─── */
+function StepReview({
+  bp,
+  tasks,
+  onReview,
+  onReopen,
+  onThinkAgain,
+}: {
+  bp: Blueprint;
+  tasks: BlueprintTask[];
+  onReview: () => void;
+  onReopen: () => void;
+  onThinkAgain: () => void;
+}) {
+  const allDone = tasks.every(t => t.status === "completed" || t.status === "skipped");
 
-      {/* Review results */}
-      {bp.status === "reviewed" && bp.ai_summary && (
-        <div className="mt-6 space-y-4">
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-semibold flex items-center gap-2">
+        <Sparkles className="w-4 h-4 text-primary" /> AI 评审
+      </h3>
+
+      {/* Review results if available */}
+      {bp.ai_summary && (
+        <div className="space-y-3">
           <div className="border border-primary/30 rounded-lg p-4 bg-primary/5">
             <h4 className="text-xs font-semibold text-primary mb-2">📋 总结</h4>
             <div className="text-xs text-muted-foreground chat-prose">
@@ -382,10 +613,51 @@ function BlueprintDetail({
           </div>
         </div>
       )}
+
+      {/* Action buttons */}
+      <div className="flex flex-wrap gap-2 pt-4 border-t border-border">
+        {/* Generate / Re-generate review */}
+        {allDone && (
+          <button
+            onClick={onReview}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {bp.ai_summary ? "重新 AI 评审" : "生成 AI 评审"}
+          </button>
+        )}
+
+        {/* Reopen: go back to action phase */}
+        {(bp.status === "completed" || bp.status === "reviewed") && (
+          <button
+            onClick={onReopen}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-foreground text-xs font-medium hover:bg-secondary/80 transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            重新行动（重置任务）
+          </button>
+        )}
+
+        {/* Think again */}
+        {(bp.status === "reviewed" || bp.status === "completed") && (
+          <button
+            onClick={onThinkAgain}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-foreground text-xs font-medium hover:bg-secondary/80 transition-colors"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            基于此蓝图发起新思考
+          </button>
+        )}
+      </div>
+
+      {!allDone && (
+        <p className="text-xs text-muted-foreground/60 italic">需要先完成所有任务才能进行评审</p>
+      )}
     </div>
   );
 }
 
+/* ─── Blueprint Creator Modal ─── */
 function BlueprintCreator({
   conversations,
   creating,
