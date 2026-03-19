@@ -74,6 +74,7 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
     if (updated) setActiveBlueprint(updated);
     const t = await loadBlueprintTasks(activeBlueprint.id);
     setTasks(t);
+    await refresh();
   };
 
   const handleReview = async () => {
