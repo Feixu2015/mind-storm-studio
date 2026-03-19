@@ -15,3 +15,15 @@ export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABL
     autoRefreshToken: true,
   }
 });
+
+// 添加认证状态变化监听器，在开发环境下打印session信息
+if (import.meta.env.DEV) {
+  supabase.auth.onAuthStateChange((event, session) => {
+    console.log('Supabase Auth State Change:', event);
+    console.log('Session:', session);
+    if (session?.access_token) {
+      console.log('Access Token (first 20 chars):', session.access_token.substring(0, 20) + '...');
+      console.log('Token expiration:', new Date(session.expires_at * 1000).toISOString());
+    }
+  });
+}

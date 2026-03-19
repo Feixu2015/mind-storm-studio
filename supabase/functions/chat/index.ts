@@ -13,6 +13,17 @@ serve(async (req) => {
   try {
     const { messages } = await req.json();
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+    
+    // 添加调试日志
+    console.log('=== Chat Function Debug Info ===');
+    console.log('Received request with', messages.length, 'messages');
+    console.log('LOVABLE_API_KEY present:', !!LOVABLE_API_KEY);
+    if (LOVABLE_API_KEY) {
+      console.log('LOVABLE_API_KEY:', LOVABLE_API_KEY);
+    }
+    console.log('Request timestamp:', new Date().toISOString());
+    console.log('============================');
+    
     if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY is not configured");
 
     const response = await fetch(
