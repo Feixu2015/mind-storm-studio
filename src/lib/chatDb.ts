@@ -314,6 +314,64 @@ export async function restoreNode(nodeId: string) {
     .in("id", toRestore);
 }
 
+// Permanently delete a conversation (hard delete)
+export async function permanentlyDeleteConversation(conversationId: string) {
+  // First delete all messages in all nodes of this conversation
+  const { data: nodes } = await supabase
+    .from("conversation_nodes")
+    .select("id")
+    .eq("conversation_id", conversationId);
+  
+  if (nodes && nodes.length > 0) {
+    const nodeIds = nodes.map(n => n.id);
+    await supabase
+      .from("messages")
+      .delete()
+      .in("node_id", nodeIds);
+    
+    // Then delete all conversation nodes
+    await supabase
+      .from("conversation_nodes")
+      .delete()
+      .eq("conversation_id", conversationId);
+  }
+  
+  // Finally delete the conversation itself
+  await supabase
+    .from("conversations")
+    .delete()
+    .eq("id", conversationId);
+}
+
+// Permanently delete a branch node and all its descendants (hard delete)
+export async function permanentlyDeleteBranch(nodeId: string) {
+  // Get all descendant IDs recursively (including the node itself)
+  const toDelete = [nodeId];
+  let i = 0;
+  while (i < toDelete.length) {
+    const { data } = await supabase
+      .from("conversation_nodes")
+      .select("id")
+      .eq("parent_node_id", toDelete[i]);
+    if (data) {
+      for (const d of data) toDelete.push(d.id);
+    }
+    i++;
+  }
+
+  // Delete all messages in these nodes
+  await supabase
+    .from("messages")
+    .delete()
+    .in("node_id", toDelete);
+
+  // Delete the nodes themselves
+  await supabase
+    .from("conversation_nodes")
+    .delete()
+    .in("id", toDelete);
+}
+
 // Global search across all conversations
 export async function globalSearch(query: string): Promise<{
   conversations: ConversationSummary[];
