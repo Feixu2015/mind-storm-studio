@@ -254,6 +254,19 @@ export function useChatTree() {
       abortRef.current = controller;
 
       try {
+        // 添加调试日志
+        if (import.meta.env.DEV) {
+          console.log('=== AI Request Debug Info ===');
+          console.log('Target URL:', CHAT_URL);
+          console.log('Publishable Key present:', !!import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
+          if (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) {
+            console.log('Publishable Key (first 20 chars):', 
+              import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY.substring(0, 20) + '...');
+          }
+          console.log('Request body:', { messages: allMessages });
+          console.log('============================');
+        }
+
         const resp = await fetch(CHAT_URL, {
           method: "POST",
           headers: {
