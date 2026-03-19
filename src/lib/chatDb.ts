@@ -22,6 +22,7 @@ export async function loadConversations(): Promise<ConversationSummary[]> {
   const { data, error } = await supabase
     .from("conversations")
     .select("id, title, created_at, updated_at")
+    .is("deleted_at", null)
     .order("updated_at", { ascending: false });
 
   if (error) throw error;
