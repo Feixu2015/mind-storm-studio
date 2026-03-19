@@ -84,6 +84,7 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
       await reviewBlueprint(activeBlueprint.id);
       const updated = await loadBlueprint(activeBlueprint.id);
       if (updated) setActiveBlueprint(updated);
+      await refresh();
       toast({ title: "评审完成" });
     } catch (e: any) {
       toast({ title: "评审失败", description: e.message, variant: "destructive" });
