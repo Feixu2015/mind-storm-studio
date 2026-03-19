@@ -63,6 +63,7 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
     if (updated) setActiveBlueprint(updated);
     const t = await loadBlueprintTasks(activeBlueprint.id);
     setTasks(t);
+    await refresh();
     toast({ title: "蓝图已确认，开始执行" });
   };
 
@@ -73,6 +74,7 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
     if (updated) setActiveBlueprint(updated);
     const t = await loadBlueprintTasks(activeBlueprint.id);
     setTasks(t);
+    await refresh();
   };
 
   const handleReview = async () => {
@@ -82,6 +84,7 @@ export default function ActionPanel({ conversations, onCreateThinkSession }: Act
       await reviewBlueprint(activeBlueprint.id);
       const updated = await loadBlueprint(activeBlueprint.id);
       if (updated) setActiveBlueprint(updated);
+      await refresh();
       toast({ title: "评审完成" });
     } catch (e: any) {
       toast({ title: "评审失败", description: e.message, variant: "destructive" });
