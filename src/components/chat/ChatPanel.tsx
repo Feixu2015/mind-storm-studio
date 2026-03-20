@@ -94,11 +94,20 @@ export default function ChatPanel({
   }, [onBranch, node.messages, startEditingLastUserMessage]);
 
   // 发送编辑后的消息
-  const sendEditedMessage = useCallback((content: string) => {
+  const sendEditedMessage = useCallback(async (content: string) => {
     if (editingMessageIndex !== null && onUpdateNode) {
+      const messageToUpdate = node.messages[editingMessageIndex];
+      if (!messageToUpdate) return;
+      
+      // 从数据库中删除原始消息
+      await db.deleteMessage(messageToUpdate.id);
+      
+      // 创建新的消息对象（使用新ID和新内容）
+      const newMessageId = crypto.randomUUID(); // 生成新ID
       const updatedMessages = [...node.messages];
       updatedMessages[editingMessageIndex] = {
         ...updatedMessages[editingMessageIndex],
+        id: newMessageId,
         content: content
       };
       
@@ -106,6 +115,12 @@ export default function ChatPanel({
       onUpdateNode(node.id, {
         messages: updatedMessages
       });
+      
+      // 保存新消息到数据库
+      await db.saveMessage(node.id, {
+        ...updatedMessages[editingMessageIndex],
+        id: newMessageId
+      }, editingMessageIndex);
       
       // 清除编辑状态
       setEditingMessageIndex(null);
