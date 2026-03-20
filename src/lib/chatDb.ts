@@ -62,6 +62,7 @@ export async function loadConversationTree(conversationId: string): Promise<Chat
       id: m.id,
       role: m.role as "user" | "assistant",
       content: m.content,
+      timestamp: m.created_at ? new Date(m.created_at) : undefined,
     });
   }
 
@@ -169,6 +170,7 @@ export async function createBranchNode(
       role: m.role,
       content: m.content,
       sort_order: i,
+      created_at: m.timestamp ? new Date(m.timestamp).toISOString() : new Date().toISOString(),
     }));
     await supabase.from("messages").insert(rows);
   }
@@ -193,6 +195,7 @@ export async function saveMessage(
     role: message.role,
     content: message.content,
     sort_order: sortOrder,
+    created_at: message.timestamp ? new Date(message.timestamp).toISOString() : new Date().toISOString(),
   });
 }
 
@@ -370,6 +373,41 @@ export async function permanentlyDeleteBranch(nodeId: string) {
     .from("conversation_nodes")
     .delete()
     .in("id", toDelete);
+}
+
+// 删除单条消息
+export async function deleteMessage(messageId: string) {
+  await supabase
+    .from("messages")
+    .delete()
+    .eq("id", messageId);
+}
+
+// 删除从指定索引开始的所有消息
+export async function deleteMessagesFromIndex(nodeId: string, startIndex: number) {
+  // 首先获取所有消息，按sort_order排序
+  const { data: messages, error } = await supabase
+    .from("messages")
+    .select("id, sort_order")
+    .eq("node_id", nodeId)
+    .order("sort_order", { ascending: true });
+
+  if (error) throw error;
+
+  if (!messages) return;
+
+  // 找到起始索引对应的消息ID
+  if (startIndex < messages.length) {
+    const messagesToDelete = messages.slice(startIndex).map(m => m.id);
+    
+    // 删除从指定索引开始的所有消息
+    if (messagesToDelete.length > 0) {
+      await supabase
+        .from("messages")
+        .delete()
+        .in("id", messagesToDelete);
+    }
+  }
 }
 
 // Global search across all conversations
