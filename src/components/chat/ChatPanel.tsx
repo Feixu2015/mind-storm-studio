@@ -1,9 +1,11 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { GitBranch, ArrowLeft, Download } from "lucide-react";
-import { ConversationNode, ChatTree } from "@/types/chat";
+import { GitBranch, ArrowLeft, Download, Search, ChevronUp, ChevronDown, Edit3 } from "lucide-react";
+import { ConversationNode, ChatTree, Message } from "@/types/chat";
 import ChatMessage from "./ChatMessage";
 import ChatInput from "./ChatInput";
+import * as db from "@/lib/chatDb";
+import { useToast } from "@/hooks/use-toast";
 
 interface ChatPanelProps {
   node: ConversationNode;
@@ -13,6 +15,8 @@ interface ChatPanelProps {
   onStop: () => void;
   onBranch: (messageIndex: number) => void;
   onNavigateParent: () => void;
+  onUpdateNode?: (nodeId: string, updates: Partial<ConversationNode>) => void; // 添加更新节点的回调
+  onSelectNode?: (nodeId: string) => void; // 添加选择节点的回调
 }
 
 function nodeToMarkdown(node: ConversationNode, tree: ChatTree): string {
@@ -46,14 +50,207 @@ export default function ChatPanel({
   onStop,
   onBranch,
   onNavigateParent,
+  onUpdateNode,
+  onSelectNode,
 }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [searchResults, setSearchResults] = useState<number[]>([]);
+  const [currentSearchIndex, setCurrentSearchIndex] = useState(0);
+  const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(null);
+  const [editingMessageContent, setEditingMessageContent] = useState("");
+  const { toast } = useToast();  // 添加useToast hook
+  
+  // 找到最后一条用户消息的索引
+  const getLastUserMessageIndex = useCallback(() => {
+    for (let i = node.messages.length - 1; i >= 0; i--) {
+      if (node.messages[i].role === 'user') {
+        return i;
+      }
+    }
+    return -1;
+  }, [node.messages]);
+
+  // 开始编辑最后一条用户消息
+  const startEditingLastUserMessage = useCallback(() => {
+    const lastUserMessageIndex = getLastUserMessageIndex();
+    if (lastUserMessageIndex !== -1) {
+      setEditingMessageIndex(lastUserMessageIndex);
+      setEditingMessageContent(node.messages[lastUserMessageIndex].content);
+    }
+  }, [getLastUserMessageIndex, node.messages]);
+
+  // 创建分支并编辑最后一条用户消息（仅当最后一条消息是用户消息时）
+  const handleBranchAndEdit = useCallback((messageIndex: number) => {
+    onBranch(messageIndex);
+    // 如果最后一条消息是用户消息，则开始编辑
+    const lastMessageIndex = node.messages.length - 1;
+    if (lastMessageIndex >= 0 && node.messages[lastMessageIndex].role === 'user') {
+      // 延迟执行，确保分支创建完成后编辑最后一条用户消息
+      setTimeout(() => {
+        startEditingLastUserMessage();
+      }, 100);
+    }
+  }, [onBranch, node.messages, startEditingLastUserMessage]);
+
+  // 发送编辑后的消息
+  const sendEditedMessage = useCallback((content: string) => {
+    if (editingMessageIndex !== null && onUpdateNode) {
+      const updatedMessages = [...node.messages];
+      updatedMessages[editingMessageIndex] = {
+        ...updatedMessages[editingMessageIndex],
+        content: content
+      };
+      
+      // 更新节点
+      onUpdateNode(node.id, {
+        messages: updatedMessages
+      });
+      
+      // 清除编辑状态
+      setEditingMessageIndex(null);
+      setEditingMessageContent("");
+      
+      // 发送修改后的消息给AI
+      onSend(content);
+    }
+  }, [editingMessageIndex, node, onUpdateNode, onSend]);
+
+  // 取消编辑
+  const cancelEditing = useCallback(() => {
+    setEditingMessageIndex(null);
+    setEditingMessageContent("");
+  }, []);
+
+  // 删除单条消息
+  const handleDeleteSingleMessage = useCallback(async (index: number) => {
+    if (!node || !onUpdateNode) return;
+    
+    // 获取要删除的消息ID
+    const messageToDelete = node.messages[index];
+    if (!messageToDelete) return;
+    
+    try {
+      // 从数据库中删除消息
+      await db.deleteMessage(messageToDelete.id);
+      
+      // 更新前端状态
+      const updatedMessages = [...node.messages];
+      updatedMessages.splice(index, 1);
+      
+      onUpdateNode(node.id, {
+        messages: updatedMessages,
+      });
+    } catch (error) {
+      console.error("Failed to delete message:", error);
+      // 可能需要向用户显示错误信息
+      toast({
+        title: "删除失败",
+        description: "消息删除未能完成，请重试",
+        variant: "destructive",
+      });
+    }
+  }, [node, onUpdateNode]);
+  
+  // 删除从指定索引开始的所有消息
+  const handleDeleteFromIndex = useCallback(async (startIndex: number) => {
+    if (!node || !onUpdateNode) return;
+    
+    try {
+      // 从数据库中删除从指定索引开始的消息
+      await db.deleteMessagesFromIndex(node.id, startIndex);
+      
+      // 更新前端状态
+      const updatedMessages = node.messages.slice(0, startIndex);
+      
+      onUpdateNode(node.id, {
+        messages: updatedMessages,
+      });
+    } catch (error) {
+      console.error("Failed to delete messages from index:", error);
+      // 可能需要向用户显示错误信息
+      toast({
+        title: "删除失败",
+        description: "批量消息删除未能完成，请重试",
+        variant: "destructive",
+      });
+    }
+  }, [node, onUpdateNode]);
+  
+  // 查找搜索结果
+  const performSearch = useCallback(() => {
+    if (!searchTerm.trim()) {
+      setSearchResults([]);
+      setCurrentSearchIndex(0);
+      return;
+    }
+    
+    const results = node.messages.flatMap((msg, idx) => 
+      msg.content.toLowerCase().includes(searchTerm.toLowerCase()) ? [idx] : []
+    );
+    
+    setSearchResults(results);
+    setCurrentSearchIndex(results.length > 0 ? 0 : 0);
+  }, [node.messages, searchTerm]);
+  
+  // 导航到下一个搜索结果
+  const nextSearchResult = useCallback(() => {
+    if (searchResults.length > 0) {
+      const nextIndex = (currentSearchIndex + 1) % searchResults.length;
+      setCurrentSearchIndex(nextIndex);
+      scrollToMessage(searchResults[nextIndex]);
+    }
+  }, [currentSearchIndex, searchResults]);
+  
+  // 导航到上一个搜索结果
+  const prevSearchResult = useCallback(() => {
+    if (searchResults.length > 0) {
+      const prevIndex = (currentSearchIndex - 1 + searchResults.length) % searchResults.length;
+      setCurrentSearchIndex(prevIndex);
+      scrollToMessage(searchResults[prevIndex]);
+    }
+  }, [currentSearchIndex, searchResults]);
+  
+  // 滚动到指定消息
+  const scrollToMessage = useCallback((index: number) => {
+    const element = document.getElementById(`message-${index}`);
+    if (element && scrollRef.current) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // 高亮显示该消息，使用更柔和的颜色
+      element.classList.add('bg-yellow-100/30', 'dark:bg-yellow-900/30');
+      setTimeout(() => {
+        element.classList.remove('bg-yellow-100/30', 'dark:bg-yellow-900/30');
+      }, 1500);
+    }
+  }, []);
+  
+  // 处理回车键执行搜索
+  const handleSearchKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      performSearch();
+    }
+  };
+
+  // 当消息列表变化时，如果正在编辑的消息已被删除或移动，则退出编辑模式
+  useEffect(() => {
+    if (editingMessageIndex !== null && editingMessageIndex >= node.messages.length) {
+      setEditingMessageIndex(null);
+      setEditingMessageContent("");
+    }
+  }, [node.messages, editingMessageIndex]);
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [node.messages]);
+
+  useEffect(() => {
+    // 当搜索结果变化时，如果存在结果则滚动到当前索引位置
+    if (searchResults.length > 0 && searchResults[currentSearchIndex] !== undefined) {
+      scrollToMessage(searchResults[currentSearchIndex]);
+    }
+  }, [currentSearchIndex, searchResults, scrollToMessage]);
 
   const parentNode = node.parentId ? tree.nodes[node.parentId] : null;
   const breadcrumbs: string[] = [];
@@ -75,104 +272,232 @@ export default function ChatPanel({
   }, [node, tree]);
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="border-b border-border px-4 py-3 flex items-center gap-3">
-        {parentNode && (
-          <button
-            onClick={onNavigateParent}
-            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
-            title="返回父节点"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-        )}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <GitBranch className="w-4 h-4 text-primary shrink-0" />
-            <h2 className="text-sm font-semibold truncate">{node.title}</h2>
-          </div>
-          {breadcrumbs.length > 1 && (
-            <div className="flex items-center gap-1 mt-0.5 text-[10px] text-muted-foreground">
-              {breadcrumbs.map((b, i) => (
-                <span key={i} className="flex items-center gap-1">
-                  {i > 0 && <span>/</span>}
-                  <span className={i === breadcrumbs.length - 1 ? "text-foreground" : ""}>
-                    {b}
+    <div className="flex h-full">
+      {/* 左侧时间轴导航 - 仅在宽屏显示 */}
+      <div className="w-16 border-r border-border hidden md:block relative">
+        <div className="h-full flex flex-col items-center pt-4 pb-8">
+          {node.messages.map((msg, idx) => {
+            // 获取消息摘要（最多20个字符）和字数统计
+            const summary = msg.content.length <= 20 
+              ? msg.content 
+              : msg.content.substring(0, 20) + '...';
+            const wordCount = msg.content.split(/\s+/).filter(word => word.length > 0).length;
+            
+            return (
+              <div key={`timeline-container-${idx}`} className="relative group">
+                <button
+                  key={`timeline-${idx}`}
+                  onClick={() => scrollToMessage(idx)}
+                  className={`
+                    w-3 h-3 rounded-full mx-1 my-1 transition-colors
+                    ${(searchResults.length > 0 && searchResults.includes(idx))
+                      ? "bg-yellow-500/70 ring-2 ring-yellow-300/50 scale-125"
+                      : (searchResults.length > 0 && idx === searchResults[currentSearchIndex])
+                        ? "bg-primary/80 ring-2 ring-primary/50 scale-150 z-10"
+                        : msg.role === 'user'
+                          ? "bg-blue-500/70 hover:bg-blue-600/80"  // 用户消息为半透明蓝色
+                          : "bg-green-500/70 hover:bg-green-600/80"}  // AI消息为半透明绿色
+                  `}
+                  aria-label={`${msg.role === 'user' ? '用户' : 'AI'}消息: ${summary}`}
+                />
+                {/* 悬停提示 */}
+                <div className="absolute left-5 -top-1/2 hidden group-hover:flex bg-gray-800 text-white text-xs rounded px-2 py-1 z-20 whitespace-nowrap">
+                  {summary} ({wordCount} 字)
+                  <div className="absolute left-[-4px] top-1/2 w-0 h-0 border-t-[6px] border-b-[6px] border-r-[6px] border-r-gray-800 border-t-transparent border-b-transparent"></div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="flex-1 flex flex-col">
+        {/* Header */}
+        <div className="border-b border-border px-4 py-3 flex items-center gap-3">
+          {parentNode && (
+            <button
+              onClick={onNavigateParent}
+              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+              title="返回父节点"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="text-xs">返回</span>
+            </button>
+          )}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <GitBranch className="w-4 h-4 text-primary shrink-0" />
+              <h2 className="text-sm font-semibold truncate">{node.title}</h2>
+            </div>
+            {breadcrumbs.length > 1 && (
+              <div className="flex items-center gap-1 mt-0.5 text-[10px] text-muted-foreground">
+                {breadcrumbs.map((b, i) => (
+                  <span key={i} className="flex items-center gap-1">
+                    {i > 0 && <span>/</span>}
+                    <span className={i === breadcrumbs.length - 1 ? "text-foreground" : ""}>
+                      {b}
+                    </span>
                   </span>
-                </span>
-              ))}
+                ))}
+              </div>
+            )}
+          </div>
+          
+          {/* 显示子分支列表 */}
+          {node.children.length > 0 && (
+            <div className="flex items-center gap-1 ml-2">
+              <span className="text-[10px] text-muted-foreground bg-secondary px-2 py-0.5 rounded-full">
+                {node.children.length} 个分支
+              </span>
+              <div className="relative group">
+                <button 
+                  className="text-[10px] text-muted-foreground bg-secondary px-2 py-0.5 rounded-full hover:bg-accent"
+                  title="查看分支列表"
+                >
+                  查看
+                </button>
+                <div className="absolute right-0 mt-1 w-64 bg-popover border border-border rounded-md shadow-lg p-2 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-10">
+                  <div className="text-xs font-medium text-foreground mb-1">子分支</div>
+                  {node.children.map(childId => {
+                    const childNode = tree.nodes[childId];
+                    // 获取分支的第一条用户消息作为摘要
+                    const firstUserMessage = childNode.messages.find(msg => msg.role === 'user');
+                    const summary = firstUserMessage 
+                      ? firstUserMessage.content.length > 30 
+                        ? firstUserMessage.content.substring(0, 30) + '...' 
+                        : firstUserMessage.content
+                      : '新分支';
+
+                    return (
+                      <div 
+                        key={childId} 
+                        className="py-2 px-3 hover:bg-secondary rounded text-xs cursor-pointer hover:text-primary truncate border-b border-border/30 last:border-b-0"
+                        onClick={() => onSelectNode?.(childId)}
+                      >
+                        <div className="font-medium truncate">{childNode.title}</div>
+                        <div className="text-muted-foreground mt-1">{summary}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+          
+          {/* 搜索框 */}
+          <div className="ml-4 flex-1 max-w-md">
+            <div className="relative">
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyPress={handleSearchKeyPress}
+                placeholder="搜索对话内容..."
+                className="w-full bg-background border border-input rounded-lg pl-8 pr-24 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+              
+              {searchResults.length > 0 && (
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                  <span className="text-xs text-muted-foreground">
+                    {currentSearchIndex + 1}/{searchResults.length}
+                  </span>
+                  <button 
+                    onClick={prevSearchResult}
+                    className="p-1 rounded hover:bg-secondary"
+                  >
+                    <ChevronUp className="w-3 h-3" />
+                  </button>
+                  <button 
+                    onClick={nextSearchResult}
+                    className="p-1 rounded hover:bg-secondary"
+                  >
+                    <ChevronDown className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+          
+          {node.messages.length > 0 && (
+            <button
+              onClick={handleDownload}
+              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+              title="下载为 Markdown"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Messages */}
+        <div ref={scrollRef} className="flex-1 overflow-y-auto relative">
+          <AnimatePresence mode="popLayout">
+            {node.messages.length === 0 ? (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="flex flex-col items-center justify-center h-full text-muted-foreground"
+              >
+                <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
+                  <GitBranch className="w-8 h-8 text-primary" />
+                </div>
+                <p className="text-sm font-medium mb-1">开始对话</p>
+                <p className="text-xs text-center max-w-[240px]">
+                  输入消息开始聊天。你可以随时从任意消息处创建分支来探索子话题。
+                </p>
+              </motion.div>
+            ) : (
+              node.messages.map((msg, i) => (
+                <div key={`wrapper-${msg.id}`}>
+                  <ChatMessage
+                    key={msg.id}
+                    message={msg}
+                    index={i}
+                    messageIndex={i}
+                    onBranch={handleBranchAndEdit}
+                    id={`message-${i}`}
+                    onDeleteSingle={onUpdateNode ? handleDeleteSingleMessage : undefined}
+                    onDeleteFromIndex={onUpdateNode ? handleDeleteFromIndex : undefined}
+                    totalMessages={node.messages.length}
+                    isEditing={editingMessageIndex === i}
+                    editingContent={editingMessageContent}
+                    onSendEdit={sendEditedMessage}
+                    onCancelEdit={cancelEditing}
+                    onSetEditingContent={setEditingMessageContent}
+                    onSetEditingState={setEditingMessageIndex}
+                    onUpdateNode={onUpdateNode}
+                    nodeId={node.id}
+                    isLastMessage={i === node.messages.length - 1} // 传递是否是最后一条消息
+                  />
+                </div>
+              ))
+            )}
+          </AnimatePresence>
+
+          {isLoading && node.messages.length > 0 && (
+            <div className="px-4 py-2">
+              <div className="flex gap-1">
+                {[0, 1, 2].map((i) => (
+                  <motion.div
+                    key={i}
+                    className="w-1.5 h-1.5 rounded-full bg-primary"
+                    animate={{ opacity: [0.3, 1, 0.3] }}
+                    transition={{
+                      duration: 1,
+                      repeat: Infinity,
+                      delay: i * 0.2,
+                    }}
+                  />
+                ))}
+              </div>
             </div>
           )}
         </div>
-        {node.messages.length > 0 && (
-          <button
-            onClick={handleDownload}
-            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
-            title="下载为 Markdown"
-          >
-            <Download className="w-4 h-4" />
-          </button>
-        )}
-        {node.children.length > 0 && (
-          <span className="text-[10px] text-muted-foreground bg-secondary px-2 py-0.5 rounded-full">
-            {node.children.length} 个分支
-          </span>
-        )}
+
+        {/* Input */}
+        <ChatInput onSend={onSend} onStop={onStop} isLoading={isLoading} />
       </div>
-
-      {/* Messages */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto">
-        <AnimatePresence mode="popLayout">
-          {node.messages.length === 0 ? (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="flex flex-col items-center justify-center h-full text-muted-foreground"
-            >
-              <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
-                <GitBranch className="w-8 h-8 text-primary" />
-              </div>
-              <p className="text-sm font-medium mb-1">开始对话</p>
-              <p className="text-xs text-center max-w-[240px]">
-                输入消息开始聊天。你可以随时从任意消息处创建分支来探索子话题。
-              </p>
-            </motion.div>
-          ) : (
-            node.messages.map((msg, i) => (
-              <ChatMessage
-                key={msg.id}
-                message={msg}
-                index={i}
-                messageIndex={i}
-                onBranch={onBranch}
-              />
-            ))
-          )}
-        </AnimatePresence>
-
-        {isLoading && node.messages.length > 0 && (
-          <div className="px-4 py-2">
-            <div className="flex gap-1">
-              {[0, 1, 2].map((i) => (
-                <motion.div
-                  key={i}
-                  className="w-1.5 h-1.5 rounded-full bg-primary"
-                  animate={{ opacity: [0.3, 1, 0.3] }}
-                  transition={{
-                    duration: 1,
-                    repeat: Infinity,
-                    delay: i * 0.2,
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Input */}
-      <ChatInput onSend={onSend} onStop={onStop} isLoading={isLoading} />
     </div>
   );
 }

@@ -176,7 +176,7 @@ export function useChatTree() {
           id: newNodeId,
           parentId: fromNodeId,
           title: "新分支",
-          messages: parentMessages.map((m) => ({ ...m, id: generateId() })),
+          messages: parentMessages.map((m) => ({ ...m, id: generateId(), timestamp: m.timestamp || new Date() })),
           children: [],
         };
 
@@ -210,7 +210,7 @@ export function useChatTree() {
     async (content: string) => {
       if (isLoading || !tree || !activeConversationId) return;
 
-      const userMsg: Message = { id: generateId(), role: "user", content };
+      const userMsg: Message = { id: generateId(), role: "user", content, timestamp: new Date() };
       const currentNodeId = tree.activeNodeId;
       const currentNode = tree.nodes[currentNodeId];
       const isFirstMessage = currentNode.messages.length === 0;
@@ -299,7 +299,7 @@ export function useChatTree() {
                 ...prev.nodes[currentNodeId],
                 messages: [
                   ...prev.nodes[currentNodeId].messages,
-                  { id: assistantId, role: "assistant", content: "" },
+                  { id: assistantId, role: "assistant", content: "", timestamp: new Date() },
                 ],
               },
             },
@@ -353,7 +353,7 @@ export function useChatTree() {
           }
         }
 
-        const assistantMsg: Message = { id: assistantId, role: "assistant", content: assistantContent };
+        const assistantMsg: Message = { id: assistantId, role: "assistant", content: assistantContent, timestamp: new Date() };
         db.saveMessage(currentNodeId, assistantMsg, sortOrder + 1).catch(console.error);
 
         // Auto-extract knowledge topics in background
@@ -379,6 +379,32 @@ export function useChatTree() {
     setIsLoading(false);
   }, []);
 
+  // 更新节点
+  const updateNode = useCallback(async (nodeId: string, updates: Partial<ConversationNode>) => {
+    setTree((prev) => {
+      if (!prev || !prev.nodes[nodeId]) return prev;
+      
+      return {
+        ...prev,
+        nodes: {
+          ...prev.nodes,
+          [nodeId]: {
+            ...prev.nodes[nodeId],
+            ...updates,
+          },
+        },
+      };
+    });
+    
+    // 同步更新数据库
+    try {
+      await db.updateNode(nodeId, updates);
+    } catch (error) {
+      console.error("Failed to update node in database:", error);
+      // 可能需要回滚UI更新，或显示错误信息
+    }
+  }, []);
+
   return {
     conversations,
     activeConversationId,
@@ -397,5 +423,6 @@ export function useChatTree() {
     createBranch,
     sendMessage,
     stopGeneration,
+    updateNode, // 添加updateNode到返回值
   };
 }
