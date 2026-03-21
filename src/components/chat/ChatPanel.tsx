@@ -572,39 +572,74 @@ export default function ChatPanel({
                 </p>
               </motion.div>
             ) : (
-              node.messages.map((msg, i) => {
-                // Find child nodes that were created from this message index
-                const childNodesForMessage = node.children
-                  .map(childId => tree.nodes[childId])
-                  .filter(childNode => childNode && childNode.messages.length === i + 1);
-                
-                return (
-                  <div key={`wrapper-${msg.id}`}>
-                    <ChatMessage
-                      key={msg.id}
-                      message={msg}
-                      index={i}
-                      messageIndex={i}
-                      onBranch={handleBranchAndEdit}
-                      id={`message-${i}`}
-                      onDeleteSingle={onUpdateNode ? handleDeleteSingleMessage : undefined}
-                      onDeleteFromIndex={onUpdateNode ? handleDeleteFromIndex : undefined}
-                      totalMessages={node.messages.length}
-                      isEditing={editingMessageIndex === i}
-                      editingContent={editingMessageContent}
-                      onSendEdit={sendEditedMessage}
-                      onCancelEdit={cancelEditing}
-                      onSetEditingContent={setEditingMessageContent}
-                      onSetEditingState={setEditingMessageIndex}
-                      onUpdateNode={onUpdateNode}
-                      nodeId={node.id}
-                      isLastMessage={i === node.messages.length - 1}
-                      childNodes={childNodesForMessage}
-                      onSelectNode={onSelectNode}
-                    />
-                  </div>
-                );
-              })
+              (() => {
+                console.log('[ChatPanel] node.id:', node.id, 'node.children:', node.children);
+                console.log('[ChatPanel] tree.nodes keys:', Object.keys(tree.nodes));
+                console.log('[ChatPanel] child nodes data:', node.children.map(id => ({
+                  childId: id,
+                  existsInTree: !!tree.nodes[id],
+                  nodeData: tree.nodes[id] ? { title: tree.nodes[id].title, messages: tree.nodes[id].messages.length } : null
+                })));
+
+                // First, pre-compute the fork point for each child node
+                const childForkMap = new Map<string, number>();
+                for (const childId of node.children) {
+                  const childNode = tree.nodes[childId];
+                  if (!childNode) continue;
+
+                  const parentMessages = node.messages;
+                  const childMessages = childNode.messages;
+                  const minLen = Math.min(parentMessages.length, childMessages.length);
+
+                  let forkIndex = minLen - 1; // Default: fork at end of shorter array
+
+                  for (let j = 0; j < minLen; j++) {
+                    if (parentMessages[j].content !== childMessages[j].content) {
+                      forkIndex = j - 1; // Fork happened before this differing message
+                      break;
+                    }
+                  }
+
+                  childForkMap.set(childId, forkIndex);
+                }
+
+                // Now render messages
+                return node.messages.map((msg, i) => {
+                  // Find child nodes that fork from this message index
+                  const childNodesForMessage = node.children
+                    .map(childId => tree.nodes[childId])
+                    .filter(childNode => childNode && childForkMap.get(childNode.id) === i);
+
+                  console.log('[ChatPanel] Message', i, 'childNodesForMessage:', childNodesForMessage?.length || 0, childNodesForMessage?.map(c => c.title));
+
+                  return (
+                    <div key={`wrapper-${msg.id}`}>
+                      <ChatMessage
+                        key={msg.id}
+                        message={msg}
+                        index={i}
+                        messageIndex={i}
+                        onBranch={handleBranchAndEdit}
+                        id={`message-${i}`}
+                        onDeleteSingle={onUpdateNode ? handleDeleteSingleMessage : undefined}
+                        onDeleteFromIndex={onUpdateNode ? handleDeleteFromIndex : undefined}
+                        totalMessages={node.messages.length}
+                        isEditing={editingMessageIndex === i}
+                        editingContent={editingMessageContent}
+                        onSendEdit={sendEditedMessage}
+                        onCancelEdit={cancelEditing}
+                        onSetEditingContent={setEditingMessageContent}
+                        onSetEditingState={setEditingMessageIndex}
+                        onUpdateNode={onUpdateNode}
+                        nodeId={node.id}
+                        isLastMessage={i === node.messages.length - 1}
+                        childNodes={childNodesForMessage}
+                        onSelectNode={onSelectNode}
+                      />
+                    </div>
+                  );
+                });
+              })()
             )}
           </AnimatePresence>
 
