@@ -212,6 +212,19 @@ export async function updateNodeTitle(nodeId: string, title: string) {
     .eq("id", nodeId);
 }
 
+// Update node (for updating messages array)
+export async function updateNode(nodeId: string, updates: Partial<{ title: string; messages: any[] }>) {
+  // Note: We can't directly update the messages array in PostgreSQL
+  // This function is used to sync with the frontend state
+  // The actual message updates should be done via saveMessage/updateMessageContent
+  if (updates.title) {
+    await supabase
+      .from("conversation_nodes")
+      .update({ title: updates.title })
+      .eq("id", nodeId);
+  }
+}
+
 // Soft delete a branch node
 export async function softDeleteNode(nodeId: string) {
   const now = new Date().toISOString();

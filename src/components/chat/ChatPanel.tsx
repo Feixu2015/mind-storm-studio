@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { GitBranch, ArrowLeft, Download, Search, ChevronUp, ChevronDown, Edit3 } from "lucide-react";
-import { ConversationNode, ChatTree, Message } from "@/types/chat";
+import { ConversationNode, ChatTree, Message, generateId } from "@/types/chat";
 import ChatMessage from "./ChatMessage";
 import ChatInput from "./ChatInput";
 import * as db from "@/lib/chatDb";
@@ -11,6 +11,8 @@ interface ChatPanelProps {
   node: ConversationNode;
   tree: ChatTree;
   isLoading: boolean;
+  setIsLoading: (loading: boolean) => void;
+  setTree: (updater: (prev: ChatTree | null) => ChatTree | null) => void;
   onSend: (message: string) => void;
   onStop: () => void;
   onBranch: (messageIndex: number) => void;
@@ -46,6 +48,8 @@ export default function ChatPanel({
   node,
   tree,
   isLoading,
+  setIsLoading,
+  setTree,
   onSend,
   onStop,
   onBranch,
@@ -93,43 +97,148 @@ export default function ChatPanel({
     }
   }, [onBranch, node.messages, startEditingLastUserMessage]);
 
+  // 调用 AI 接口的辅助函数
+  const callAI = useCallback(async (messages: Array<{ role: string; content: string }>, nodeId: string) => {
+    setIsLoading(true);
+    const controller = new AbortController();
+
+    try {
+      const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+        },
+        body: JSON.stringify({ messages }),
+        signal: controller.signal,
+      });
+
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || `HTTP ${resp.status}`);
+      }
+      if (!resp.body) throw new Error("No response body");
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let textBuffer = "";
+      let assistantContent = "";
+      const assistantId = generateId();
+
+      // 添加空的 AI 消息占位
+      setTree((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          nodes: {
+            ...prev.nodes,
+            [nodeId]: {
+              ...prev.nodes[nodeId],
+              messages: [
+                ...prev.nodes[nodeId].messages,
+                { id: assistantId, role: "assistant", content: "", timestamp: new Date() },
+              ],
+            },
+          },
+        };
+      });
+
+      let streamDone = false;
+      while (!streamDone) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        textBuffer += decoder.decode(value, { stream: true });
+
+        let newlineIndex: number;
+        while ((newlineIndex = textBuffer.indexOf("\n")) !== -1) {
+          let line = textBuffer.slice(0, newlineIndex);
+          textBuffer = textBuffer.slice(newlineIndex + 1);
+          if (line.endsWith("\r")) line = line.slice(0, -1);
+          if (line.startsWith(":") || line.trim() === "") continue;
+          if (!line.startsWith("data: ")) continue;
+
+          const jsonStr = line.slice(6).trim();
+          if (jsonStr === "[DONE]") { streamDone = true; break; }
+
+          try {
+            const parsed = JSON.parse(jsonStr);
+            const delta = parsed.choices?.[0]?.delta?.content;
+            if (delta) {
+              assistantContent += delta;
+              const captured = assistantContent;
+              setTree((prev) => {
+                if (!prev) return prev;
+                const node = prev.nodes[nodeId];
+                return {
+                  ...prev,
+                  nodes: {
+                    ...prev.nodes,
+                    [nodeId]: {
+                      ...node,
+                      messages: node.messages.map((m) =>
+                        m.id === assistantId ? { ...m, content: captured } : m
+                      ),
+                    },
+                  },
+                };
+              });
+            }
+          } catch {
+            textBuffer = line + "\n" + textBuffer;
+            break;
+          }
+        }
+      }
+
+      // 保存 AI 响应到数据库
+      const assistantMsg: Message = { id: assistantId, role: "assistant", content: assistantContent, timestamp: new Date() };
+      const sortOrder = messages.length;
+      await db.saveMessage(nodeId, assistantMsg, sortOrder);
+    } catch (e: any) {
+      if (e.name !== "AbortError") {
+        console.error("Chat error:", e);
+        toast({ title: "发送失败", description: e.message, variant: "destructive" });
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [setIsLoading, setTree, toast]);
+
   // 发送编辑后的消息
   const sendEditedMessage = useCallback(async (content: string) => {
     if (editingMessageIndex !== null && onUpdateNode) {
       const messageToUpdate = node.messages[editingMessageIndex];
       if (!messageToUpdate) return;
-      
-      // 从数据库中删除原始消息
-      await db.deleteMessage(messageToUpdate.id);
-      
-      // 创建新的消息对象（使用新ID和新内容）
-      const newMessageId = crypto.randomUUID(); // 生成新ID
+
+      // 更新消息对象（保持原 ID，只更新内容）
       const updatedMessages = [...node.messages];
       updatedMessages[editingMessageIndex] = {
-        ...updatedMessages[editingMessageIndex],
-        id: newMessageId,
+        ...messageToUpdate,
         content: content
       };
-      
-      // 更新节点
+
+      // 更新前端节点状态
       onUpdateNode(node.id, {
         messages: updatedMessages
       });
-      
-      // 保存新消息到数据库
-      await db.saveMessage(node.id, {
-        ...updatedMessages[editingMessageIndex],
-        id: newMessageId
-      }, editingMessageIndex);
-      
+
+      // 更新数据库中的消息记录
+      await db.updateMessageContent(messageToUpdate.id, content);
+
       // 清除编辑状态
       setEditingMessageIndex(null);
       setEditingMessageContent("");
-      
-      // 发送修改后的消息给AI
-      onSend(content);
+
+      // 获取编辑后的消息列表（只发送到当前编辑消息为止）
+      const messagesToSend = node.messages.slice(0, editingMessageIndex + 1).map(m => ({
+        role: m.role,
+        content: m.content,
+      }));
+
+      // 直接调用 AI 接口，不通过 onSend（避免创建新用户消息）
+      await callAI(messagesToSend, node.id);
     }
-  }, [editingMessageIndex, node, onUpdateNode, onSend]);
+  }, [editingMessageIndex, node, onUpdateNode, callAI]);
 
   // 取消编辑
   const cancelEditing = useCallback(() => {
