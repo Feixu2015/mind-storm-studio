@@ -572,30 +572,39 @@ export default function ChatPanel({
                 </p>
               </motion.div>
             ) : (
-              node.messages.map((msg, i) => (
-                <div key={`wrapper-${msg.id}`}>
-                  <ChatMessage
-                    key={msg.id}
-                    message={msg}
-                    index={i}
-                    messageIndex={i}
-                    onBranch={handleBranchAndEdit}
-                    id={`message-${i}`}
-                    onDeleteSingle={onUpdateNode ? handleDeleteSingleMessage : undefined}
-                    onDeleteFromIndex={onUpdateNode ? handleDeleteFromIndex : undefined}
-                    totalMessages={node.messages.length}
-                    isEditing={editingMessageIndex === i}
-                    editingContent={editingMessageContent}
-                    onSendEdit={sendEditedMessage}
-                    onCancelEdit={cancelEditing}
-                    onSetEditingContent={setEditingMessageContent}
-                    onSetEditingState={setEditingMessageIndex}
-                    onUpdateNode={onUpdateNode}
-                    nodeId={node.id}
-                    isLastMessage={i === node.messages.length - 1} // 传递是否是最后一条消息
-                  />
-                </div>
-              ))
+              node.messages.map((msg, i) => {
+                // Find child nodes that were created from this message index
+                const childNodesForMessage = node.children
+                  .map(childId => tree.nodes[childId])
+                  .filter(childNode => childNode && childNode.messages.length === i + 1);
+                
+                return (
+                  <div key={`wrapper-${msg.id}`}>
+                    <ChatMessage
+                      key={msg.id}
+                      message={msg}
+                      index={i}
+                      messageIndex={i}
+                      onBranch={handleBranchAndEdit}
+                      id={`message-${i}`}
+                      onDeleteSingle={onUpdateNode ? handleDeleteSingleMessage : undefined}
+                      onDeleteFromIndex={onUpdateNode ? handleDeleteFromIndex : undefined}
+                      totalMessages={node.messages.length}
+                      isEditing={editingMessageIndex === i}
+                      editingContent={editingMessageContent}
+                      onSendEdit={sendEditedMessage}
+                      onCancelEdit={cancelEditing}
+                      onSetEditingContent={setEditingMessageContent}
+                      onSetEditingState={setEditingMessageIndex}
+                      onUpdateNode={onUpdateNode}
+                      nodeId={node.id}
+                      isLastMessage={i === node.messages.length - 1}
+                      childNodes={childNodesForMessage}
+                      onSelectNode={onSelectNode}
+                    />
+                  </div>
+                );
+              })
             )}
           </AnimatePresence>
 
