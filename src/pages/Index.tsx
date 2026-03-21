@@ -23,6 +23,8 @@ const Index = () => {
     activeNode,
     isLoading,
     isLoadingTree,
+    setIsLoading,
+    setTree,
     selectConversation,
     createNewConversation,
     deleteConversation,
@@ -272,6 +274,8 @@ const Index = () => {
                 node={activeNode}
                 tree={tree}
                 isLoading={isLoading}
+                setIsLoading={setIsLoading}
+                setTree={setTree}
                 onSend={sendMessage}
                 onStop={stopGeneration}
                 onBranch={handleBranch}

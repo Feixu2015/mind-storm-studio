@@ -1,7 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import { motion } from "framer-motion";
-import { User, Bot, GitBranch, Copy, Check, Trash2, AlertTriangle, Edit3, Send, X } from "lucide-react";
-import { Message } from "@/types/chat";
+import { User, Bot, GitBranch, Copy, Check, Trash2, AlertTriangle, Edit3, Send, X, ChevronRight } from "lucide-react";
+import { Message, ConversationNode } from "@/types/chat";
 import { useState, useCallback, useRef, useEffect, KeyboardEvent } from "react";
 
 interface ChatMessageProps {
@@ -22,6 +22,8 @@ interface ChatMessageProps {
   onUpdateNode?: (nodeId: string, updates: Partial<any>) => void; // 更新节点
   nodeId?: string; // 节点ID
   isLastMessage?: boolean; // 是否是最后一条消息
+  childNodes?: ConversationNode[]; // 子分支节点列表
+  onSelectNode?: (nodeId: string) => void; // 选择子节点回调
 }
 
 export default function ChatMessage({
@@ -42,13 +44,17 @@ export default function ChatMessage({
   onUpdateNode,
   nodeId,
   isLastMessage = false,
+  childNodes,
+  onSelectNode,
 }: ChatMessageProps) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showDeleteFromConfirm, setShowDeleteFromConfirm] = useState(false);
+  const [showBranchMenu, setShowBranchMenu] = useState(false);
   const deleteButtonRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const branchButtonRef = useRef<HTMLDivElement>(null);
 
   const handleCopy = useCallback(() => {
     navigator.clipboard.writeText(message.content).then(() => {
@@ -90,6 +96,19 @@ export default function ChatMessage({
       }
     };
 
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
+
+  // Click outside to close branch menu
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (branchButtonRef.current && !branchButtonRef.current.contains(event.target as Node)) {
+        setShowBranchMenu(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
@@ -189,8 +208,8 @@ export default function ChatMessage({
               )}
 
               {/* 第一组操作按钮：分支、编辑、复制 - 左侧 */}
-              <div className="flex items-center gap-1">
-                {/* Branch button - available for all messages */}
+              <div className="flex items-center gap-1" ref={branchButtonRef}>
+                {/* Branch button - always show if onBranch is provided */}
                 {onBranch && (
                   <button
                     onClick={() => onBranch(messageIndex)}
@@ -199,6 +218,53 @@ export default function ChatMessage({
                   >
                     <GitBranch className="w-3 h-3" />
                   </button>
+                )}
+                
+                {/* Branch navigation - only show if there are child branches */}
+                {childNodes && childNodes.length > 0 && (
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowBranchMenu(!showBranchMenu)}
+                      className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-secondary text-primary flex items-center gap-0.5"
+                      title="跳转到子分支"
+                    >
+                      <GitBranch className="w-3 h-3" />
+                      <span className="text-[10px] font-medium">{childNodes.length}</span>
+                      <ChevronRight className="w-2.5 h-2.5" />
+                    </button>
+                    
+                    {/* Branch dropdown menu */}
+                    {showBranchMenu && (
+                      <div className="absolute left-0 top-full mt-1 w-64 bg-popover border border-border rounded-md shadow-lg p-2 z-20">
+                        <div className="text-xs font-medium text-foreground mb-2 px-2">
+                          子分支 ({childNodes.length})
+                        </div>
+                        {childNodes.map((childNode) => {
+                          // Get first user message as summary
+                          const firstUserMsg = childNode.messages.find(m => m.role === 'user');
+                          const summary = firstUserMsg 
+                            ? firstUserMsg.content.length > 40 
+                              ? firstUserMsg.content.substring(0, 40) + '...' 
+                              : firstUserMsg.content
+                            : '新分支';
+                          
+                          return (
+                            <button
+                              key={childNode.id}
+                              onClick={() => {
+                                onSelectNode?.(childNode.id);
+                                setShowBranchMenu(false);
+                              }}
+                              className="w-full text-left py-2 px-2 hover:bg-secondary rounded text-xs transition-colors border-b border-border/30 last:border-b-0"
+                            >
+                              <div className="font-medium text-foreground truncate">{childNode.title}</div>
+                              <div className="text-muted-foreground mt-0.5 truncate">{summary}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {/* Edit button - only for user messages and only if it's the last message */}

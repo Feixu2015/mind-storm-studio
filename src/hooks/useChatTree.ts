@@ -412,6 +412,8 @@ export function useChatTree() {
     activeNode,
     isLoading,
     isLoadingTree,
+    setIsLoading,
+    setTree,
     selectConversation,
     createNewConversation,
     deleteConversation,
