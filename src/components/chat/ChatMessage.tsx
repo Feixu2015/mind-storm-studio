@@ -115,6 +115,15 @@ export default function ChatMessage({
     };
   }, []);
 
+  // Debug: Log childNodes
+  useEffect(() => {
+    if (childNodes && childNodes.length > 0) {
+      console.log('[ChatMessage] Message index:', index, 'has childNodes:', childNodes.map(c => ({ id: c.id, title: c.title, messages: c.messages.length })));
+    } else {
+      console.log('[ChatMessage] Message index:', index, 'has NO childNodes');
+    }
+  }, [childNodes, index]);
+
   // 处理编辑内容变化
   const handleEditChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
     onSetEditingContent?.(e.target.value);
