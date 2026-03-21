@@ -106,6 +106,7 @@ export type Database = {
           description: string
           id: string
           output: string
+          phase: string
           sort_order: number
           status: string
           title: string
@@ -119,6 +120,7 @@ export type Database = {
           description?: string
           id?: string
           output?: string
+          phase?: string
           sort_order?: number
           status?: string
           title?: string
@@ -132,6 +134,7 @@ export type Database = {
           description?: string
           id?: string
           output?: string
+          phase?: string
           sort_order?: number
           status?: string
           title?: string
@@ -332,6 +335,42 @@ export type Database = {
           weight?: number
         }
         Relationships: []
+      }
+      message_branches: {
+        Row: {
+          branch_node_id: string
+          created_at: string
+          id: string
+          message_id: string
+        }
+        Insert: {
+          branch_node_id: string
+          created_at?: string
+          id?: string
+          message_id: string
+        }
+        Update: {
+          branch_node_id?: string
+          created_at?: string
+          id?: string
+          message_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "message_branches_branch_node_id_fkey"
+            columns: ["branch_node_id"]
+            isOneToOne: false
+            referencedRelation: "conversation_nodes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "message_branches_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       messages: {
         Row: {
