@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect, useCallback, memo } from "react";
 import * as d3 from "d3";
 import { TopicWithConversations, TopicLink } from "@/lib/knowledgeDb";
 
@@ -24,7 +24,7 @@ interface SimLink extends d3.SimulationLinkDatum<SimNode> {
   weight: number;
 }
 
-export default function KnowledgeGraph2D({
+function KnowledgeGraph2D({
   topics,
   links,
   layout,
@@ -36,6 +36,7 @@ export default function KnowledgeGraph2D({
   const svgRef = useRef<SVGSVGElement>(null);
   const simulationRef = useRef<d3.Simulation<SimNode, SimLink> | null>(null);
   const renderIdRef = useRef(0);
+  const hasRenderedRef = useRef(false);
   // Store callbacks in refs to avoid triggering re-renders
   const onTopicClickRef = useRef(onTopicClick);
   const onTopicHoverRef = useRef(onTopicHover);
@@ -48,9 +49,12 @@ export default function KnowledgeGraph2D({
     const currentId = ++renderIdRef.current;
     const W = containerRef.current.clientWidth;
     const H = containerRef.current.clientHeight;
-    if (W === 0 || H === 0) return;
+    if (W <= 10 || H <= 10) return; // Use a small threshold instead of 0
 
     const svg = d3.select(svgRef.current);
+    
+    // Always rebuild on data change, but try to preserve simulation state on resize
+    // For simplicity and reliability, always do full rebuild
     svg.selectAll("*").remove();
 
     if (simulationRef.current) {
@@ -105,7 +109,7 @@ export default function KnowledgeGraph2D({
         e.stopPropagation();
         onTopicHoverRef.current(d.topic, e as any);
       })
-      .on("mouseout", function (e) {
+      .on("mouseout", function (e, d) {
         e.stopPropagation();
         onTopicHoverRef.current(null);
       })
@@ -195,6 +199,7 @@ export default function KnowledgeGraph2D({
       });
 
     simulationRef.current = simulation;
+    hasRenderedRef.current = true;
 
     // Click background to reset
     svg.on("click", () => {
@@ -211,13 +216,17 @@ export default function KnowledgeGraph2D({
     let timeout: ReturnType<typeof setTimeout>;
     const resizeObserver = new ResizeObserver(() => {
       clearTimeout(timeout);
-      timeout = setTimeout(render, 300);
+      timeout = setTimeout(render, 100);
     });
     if (containerRef.current) resizeObserver.observe(containerRef.current);
     return () => {
       clearTimeout(timeout);
       resizeObserver.disconnect();
-      simulationRef.current?.stop();
+      if (simulationRef.current) {
+        simulationRef.current.stop();
+        simulationRef.current = null;
+      }
+      hasRenderedRef.current = false;
     };
   }, [render]);
 
@@ -245,3 +254,29 @@ function highlightNode(
       l.source.id === d.id || l.target.id === d.id ? 2 : 1
     );
 }
+
+// 自定义比较函数，深度比较关键props
+function arePropsEqual(prevProps: KnowledgeGraph2DProps, nextProps: KnowledgeGraph2DProps) {
+  // 比较topics数组内容（基于id）
+  if (prevProps.topics.length !== nextProps.topics.length) return false;
+  for (let i = 0; i < prevProps.topics.length; i++) {
+    if (prevProps.topics[i].id !== nextProps.topics[i].id) return false;
+  }
+  
+  // 比较links数组内容（基于source和target）
+  if (prevProps.links.length !== nextProps.links.length) return false;
+  for (let i = 0; i < prevProps.links.length; i++) {
+    if (prevProps.links[i].source !== nextProps.links[i].source || 
+        prevProps.links[i].target !== nextProps.links[i].target) {
+      return false;
+    }
+  }
+  
+  // 比较其他简单属性
+  return (
+    prevProps.layout === nextProps.layout &&
+    prevProps.centerTopicId === nextProps.centerTopicId
+  );
+}
+
+export default memo(KnowledgeGraph2D, arePropsEqual);
