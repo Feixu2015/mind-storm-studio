@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
 import { ConversationNode } from "@/types/chat";
 import ConversationList from "@/components/chat/ConversationList";
@@ -11,6 +11,7 @@ import TrashPanel from "@/components/chat/TrashPanel";
 import KnowledgeGraphPanel from "@/components/knowledge/KnowledgeGraphPanel";
 import ActionPanel from "@/components/action/ActionPanel";
 import { linkBlueprintConversation } from "@/lib/blueprintDb";
+import { useAuth } from "@/contexts/AuthContext";
 
 type AppMode = "think" | "action";
 
@@ -42,6 +43,11 @@ const Index = () => {
   const [sidebarTab, setSidebarTab] = useState<"conversations" | "tree" | "trash">("conversations");
   const [graphOpen, setGraphOpen] = useState(false);
   const [appMode, setAppMode] = useState<AppMode>("think");
+  const { logout } = useAuth();
+
+  const handleLogout = async () => {
+    await logout();
+  };
 
   // 自动加载URL参数中的对话
   useEffect(() => {
@@ -252,6 +258,15 @@ const Index = () => {
               <span className="text-[10px] font-medium hidden sm:inline">知识图谱</span>
             </button>
           )}
+
+          <button
+            onClick={handleLogout}
+            className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors flex items-center gap-1.5"
+            title="登出"
+          >
+            <LogOut className="w-4 h-4" />
+            <span className="text-[10px] font-medium hidden sm:inline">登出</span>
+          </button>
         </div>
 
         {/* Content area */}

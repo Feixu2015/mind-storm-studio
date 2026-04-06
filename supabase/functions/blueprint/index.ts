@@ -31,7 +31,7 @@ serve(async (req) => {
 对话上下文：
 ${messages.context}
 
-请使用以下JSON format返回（不要包含```\s*```）：
+请使用以下JSON format返回（不要包含\`\`\`s*\\\`)\`：
 {
   "title": "蓝图标题",
   "significance": "意义：为什么要做这件事，它的价值和影响",
@@ -63,7 +63,7 @@ ${messages.context}
 各任务完成情况：
 ${taskResults}
 
-请使用以下JSON format返回（不要包含```\s*```）：
+请使用以下JSON format返回（不要包含\`\`\`s*\\\`)\`：
 {
   "summary": "总结概述",
   "review_local": "第一层评估：从结果本身客观评判",
@@ -80,7 +80,7 @@ ${taskResults}
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.1-pro-preview",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -111,7 +111,7 @@ ${taskResults}
     // Try to parse JSON from content
     let parsed;
     try {
-      // Strip```\s*``` if present
+      // Strip \`\`\`s*\\\`)\` if present
       const cleaned = content.replace(/```json\s*/g, "").replace(/```\s*/g, "").trim();
       parsed = JSON.parse(cleaned);
     } catch {
