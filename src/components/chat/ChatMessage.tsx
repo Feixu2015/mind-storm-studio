@@ -292,12 +292,12 @@ export default function ChatMessage({
                   </button>
                 )}
 
-                {/* Copy markdown button for AI messages */}
-                {!isUser && message.content && (
+                {/* Copy markdown button */}
+                {message.content && (
                   <button
                     onClick={handleCopy}
                     className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-secondary text-muted-foreground hover:text-primary"
-                    title="复制为 Markdown"
+                    title="复制内容"
                   >
                     {copied ? <Check className="w-3 h-3 text-primary" /> : <Copy className="w-3 h-3" />}
                   </button>

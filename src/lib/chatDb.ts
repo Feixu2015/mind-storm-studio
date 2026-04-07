@@ -76,6 +76,9 @@ export async function loadConversationTree(conversationId: string): Promise<Chat
       title: n.title,
       messages: msgsByNode[n.id] || [],
       children: [],
+      compressed_context: n.compressed_context,
+      context_compressed_at: n.context_compressed_at,
+      original_message_count: n.original_message_count,
     };
     if (!n.parent_node_id) rootId = n.id;
   }
@@ -213,15 +216,51 @@ export async function updateNodeTitle(nodeId: string, title: string) {
 }
 
 // Update node (for updating messages array)
-export async function updateNode(nodeId: string, updates: Partial<{ title: string; messages: any[] }>) {
+export async function updateNode(nodeId: string, updates: Partial<ConversationNode>) {
   // Note: We can't directly update the messages array in PostgreSQL
   // This function is used to sync with the frontend state
   // The actual message updates should be done via saveMessage/updateMessageContent
-  if (updates.title) {
-    await supabase
+  
+  const updateFields: any = {};
+  
+  if (updates.title !== undefined) {
+    updateFields.title = updates.title;
+  }
+  
+  // === TEMP DEBUG LOGS - REMOVE LATER ===
+  console.log('[DEBUG] 📝 chatDb.updateNode 被调用');
+  console.log('[DEBUG] 更新字段:', updates);
+  // =====================================
+  
+  // 支持压缩上下文字段
+  if (updates.compressed_context !== undefined) {
+    updateFields.compressed_context = updates.compressed_context;
+  }
+  
+  if (updates.context_compressed_at !== undefined) {
+    updateFields.context_compressed_at = updates.context_compressed_at;
+  }
+  
+  if (updates.original_message_count !== undefined) {
+    updateFields.original_message_count = updates.original_message_count;
+  }
+  
+  if (Object.keys(updateFields).length > 0) {
+    const { error } = await supabase
       .from("conversation_nodes")
-      .update({ title: updates.title })
+      .update(updateFields)
       .eq("id", nodeId);
+      
+    if (error) {
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.error('[DEBUG] ❌ chatDb.updateNode 数据库更新失败:', error);
+      // =====================================
+      throw error;
+    }
+    
+    // === TEMP DEBUG LOGS - REMOVE LATER ===
+    console.log('[DEBUG] ✅ chatDb.updateNode 数据库更新成功');
+    // =====================================
   }
 }
 

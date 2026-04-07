@@ -3,7 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
-import { ConversationNode } from "@/types/chat";
 import ConversationList from "@/components/chat/ConversationList";
 import TreeView from "@/components/chat/TreeView";
 import ChatPanel from "@/components/chat/ChatPanel";
@@ -37,6 +36,7 @@ const Index = () => {
     createBranch,
     sendMessage,
     stopGeneration,
+    updateNode,
   } = useChatTree();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -104,32 +104,6 @@ const Index = () => {
     setAppMode("think");
     setSidebarTab("tree");
   }, [createNewConversation, conversations]);
-
-  // 更新节点的函数
-  const updateNode = useCallback((nodeId: string, updates: Partial<ConversationNode>) => {
-    if (!tree) return;
-    
-    // 创建新的树结构，更新指定节点
-    const updatedNodes = {
-      ...tree.nodes,
-      [nodeId]: {
-        ...tree.nodes[nodeId],
-        ...updates
-      }
-    };
-    
-    // 更新树状态
-    const updatedTree = {
-      ...tree,
-      nodes: updatedNodes
-    };
-    
-    // 使用 useChatTree 提供的 setState 函数
-    // 注意：我们需要使用 useChatTree 钩子返回的 setTree 函数
-    // 但由于 useChatTree 钩子不直接暴露 setTree，
-    // 我们需要通过其他方式更新，比如调用 refreshTree
-    refreshTree(); // 重新加载树以反映数据库中的更改
-  }, [tree, refreshTree]);
 
   return (
     <div className="flex h-screen w-full bg-background overflow-hidden">

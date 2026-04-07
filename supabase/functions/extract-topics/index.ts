@@ -7,12 +7,97 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
+// 简单的 Token 估算函数 (1 token ≈ 4 chars for English, slightly different for Chinese but good enough for debug)
+const estimateTokenUsage = (text: string) => Math.ceil(text.length / 4);
+
 serve(async (req) => {
   if (req.method === "OPTIONS")
     return new Response(null, { headers: corsHeaders });
 
   try {
-    const { conversationId, messages } = await req.json();
+    const body = await req.json();
+    
+    // === TEMP DEBUG LOGS - REMOVE LATER ===
+    console.log('[DEBUG] 🚀 extract-topics 函数被调用 (VERSION 2.0 - COMPRESS FIX)');
+    console.log('[DEBUG] 完整请求体:', JSON.stringify(body, null, 2));
+    // =====================================
+    
+    // 直接检查 type 字段
+    if (body.type === 'summarize_context' && body.content) {
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.log('[DEBUG] ✅ 检测到压缩请求，开始处理 (VERSION 2.0)');
+      // =======================================
+      
+      const content = body.content;
+      const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
+      if (!LOVABLE_API_KEY) {
+        // === TEMP DEBUG LOGS - REMOVE LATER ===
+        console.error('[DEBUG] ❌ LOVABLE_API_KEY 未配置');
+        // =====================================
+        throw new Error("LOVABLE_API_KEY not set");
+      }
+
+      const prompt = `
+你是一个对话摘要专家。请将以下对话压缩为简洁的上下文摘要，保留所有关键信息和决策点，但大幅减少token使用。
+
+压缩要求：
+1. 保持原始对话的核心意图和关键决策
+2. 移除重复和冗余内容  
+3. 保留专业术语和重要数据
+4. 输出应为连贯的段落，不超过原始内容的20%
+5. 用中文输出
+
+对话内容：
+${content}
+`;
+
+      const response = await fetch(
+        "https://ai.gateway.lovable.dev/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${LOVABLE_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "google/gemini-3.1-pro-preview",
+            messages: [
+              { role: "user", content: prompt },
+            ],
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        // === TEMP DEBUG LOGS - REMOVE LATER ===
+        console.error('[DEBUG] ❌ AI服务调用失败:', response.status);
+        // =====================================
+        
+        return new Response(JSON.stringify({ error: "Compression failed" }), {
+          status: response.status,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const aiResult = await response.json();
+      const compressedContent = aiResult.choices?.[0]?.message?.content || "";
+
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.log('[DEBUG] ✅ 压缩完成，返回结果');
+      // =====================================
+
+      return new Response(JSON.stringify({ result: compressedContent }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    
+    // 如果不是压缩请求，继续执行原有逻辑
+    const { conversationId, messages } = body;
+    
+    // === TEMP DEBUG LOGS - REMOVE LATER ===
+    console.log('[DEBUG] 📌 执行默认话题提取逻辑 (VERSION 2.0)');
+    // =====================================
+    
     if (!conversationId || !messages?.length) {
       return new Response(JSON.stringify({ topics: [] }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -56,7 +141,6 @@ serve(async (req) => {
     );
 
     if (!response.ok) {
-      console.error("AI error:", response.status);
       return new Response(JSON.stringify({ topics: [] }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -73,7 +157,6 @@ serve(async (req) => {
       if (!Array.isArray(keywords)) keywords = [];
       keywords = keywords.filter((k: unknown) => typeof k === "string" && k.length > 0).slice(0, 5);
     } catch {
-      console.error("Failed to parse AI response:", rawContent);
       return new Response(JSON.stringify({ topics: [] }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
