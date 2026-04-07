@@ -477,3 +477,49 @@ export async function globalSearch(query: string): Promise<{
 
   return { conversations, nodeMatches };
 }
+
+export async function updateNodeWithCompressedContext(
+  nodeId: string,
+  compressedContext: string,
+  originalMessageCount: number
+) {
+  const { error } = await supabase
+    .from("conversation_nodes")
+    .update({
+      compressed_context: compressedContext,
+      context_compressed_at: new Date().toISOString(),
+      original_message_count: originalMessageCount,
+    })
+    .eq("id", nodeId);
+
+  if (error) throw error;
+}
+
+// Calculate token usage for a conversation node
+export async function calculateNodeTokenUsage(node: ConversationNode): Promise<{
+  used: number,
+  total: number,
+  ratio: number,
+  remaining: number
+}> {
+  // Estimate token count based on character count (1 token ≈ 4 characters)
+  const messageContent = node.messages.map(msg => msg.content).join(' ');
+  const compressedContextLength = node.compressed_context ? node.compressed_context.length : 0;
+  
+  // Simple token estimation: 1 token ≈ 4 characters
+  const messageTokens = Math.ceil(messageContent.length / 4);
+  const compressedTokens = Math.ceil(compressedContextLength / 4);
+  const totalUsed = messageTokens + compressedTokens;
+  
+  // Assuming a context window of 32k tokens for most models
+  const totalContextWindow = 32000;
+  const remaining = totalContextWindow - totalUsed;
+  const ratio = totalUsed / totalContextWindow;
+
+  return {
+    used: totalUsed,
+    total: totalContextWindow,
+    ratio,
+    remaining
+  };
+}

@@ -37,6 +37,7 @@ const Index = () => {
     createBranch,
     sendMessage,
     stopGeneration,
+    compressContext,
   } = useChatTree();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -297,6 +298,7 @@ const Index = () => {
                 onNavigateParent={handleNavigateParent}
                 onUpdateNode={updateNode}
                 onSelectNode={setActiveNode}
+                onCompressContext={compressContext}
               />
             ) : (
               <div className="flex flex-col items-center justify-center h-full text-muted-foreground">

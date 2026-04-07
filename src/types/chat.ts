@@ -11,6 +11,9 @@ export interface ConversationNode {
   title: string;
   messages: Message[];
   children: string[]; // child node IDs
+  compressed_context?: string | null;
+  context_compressed_at?: string | null;
+  original_message_count?: number;
 }
 
 export interface ChatTree {
