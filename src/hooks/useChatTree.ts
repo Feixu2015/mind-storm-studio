@@ -245,16 +245,25 @@ export function useChatTree() {
 
       setIsLoading(true);
 
-      const allMessages = [...currentNode.messages, userMsg].map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
+      const messagesToSend: Array<{ role: string; content: string }> = [];
+
+      if (currentNode.compressed_context) {
+        messagesToSend.push({
+          role: "system",
+          content: `以下是之前对话的压缩摘要，请作为上下文参考：\n\n${currentNode.compressed_context}`,
+        });
+      }
+
+      const startIdx = currentNode.original_message_count ?? 0;
+      const newMessages = currentNode.messages.slice(startIdx);
+      [...newMessages, userMsg].forEach((m) => {
+        messagesToSend.push({ role: m.role, content: m.content });
+      });
 
       const controller = new AbortController();
       abortRef.current = controller;
 
       try {
-        // 添加调试日志
         if (import.meta.env.DEV) {
           console.log('=== AI Request Debug Info ===');
           console.log('Target URL:', CHAT_URL);
@@ -263,7 +272,7 @@ export function useChatTree() {
             console.log('Publishable Key (first 20 chars):', 
               import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY.substring(0, 20) + '...');
           }
-          console.log('Request body:', { messages: allMessages });
+          console.log('Request body:', { messages: messagesToSend });
           console.log('============================');
         }
 
@@ -273,7 +282,7 @@ export function useChatTree() {
             "Content-Type": "application/json",
             Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
           },
-          body: JSON.stringify({ messages: allMessages }),
+          body: JSON.stringify({ messages: messagesToSend }),
           signal: controller.signal,
         });
 
@@ -358,7 +367,7 @@ export function useChatTree() {
 
         // Auto-extract knowledge topics in background
         if (activeConversationId) {
-          const allMsgsForTopics = [...allMessages, { role: "assistant", content: assistantContent }];
+          const allMsgsForTopics = [...newMessages, userMsg, { role: "assistant", content: assistantContent }];
           extractTopics(activeConversationId, allMsgsForTopics).catch(console.error);
         }
       } catch (e: any) {
@@ -381,6 +390,17 @@ export function useChatTree() {
 
   // 更新节点
   const updateNode = useCallback(async (nodeId: string, updates: Partial<ConversationNode>) => {
+    // === TEMP DEBUG LOGS - REMOVE LATER ===
+    console.log('[DEBUG] 📝 调用 updateNode 更新节点:', nodeId);
+    console.log('[DEBUG] 更新内容:', updates);
+    if (updates.compressed_context !== undefined) {
+      console.log('[DEBUG] 🚀 检测到压缩上下文更新!');
+      console.log('[DEBUG] 压缩内容长度:', updates.compressed_context?.length || 0);
+      console.log('[DEBUG] 原始消息数量:', updates.original_message_count);
+      console.log('[DEBUG] 压缩时间:', updates.context_compressed_at);
+    }
+    // =====================================
+    
     setTree((prev) => {
       if (!prev || !prev.nodes[nodeId]) return prev;
       
@@ -399,9 +419,15 @@ export function useChatTree() {
     // 同步更新数据库
     try {
       await db.updateNode(nodeId, updates);
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.log('[DEBUG] ✅ 数据库更新调用完成');
+      // =====================================
     } catch (error) {
       console.error("Failed to update node in database:", error);
       // 可能需要回滚UI更新，或显示错误信息
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.error('[DEBUG] ❌ 数据库更新失败:', error);
+      // =====================================
     }
   }, []);
 

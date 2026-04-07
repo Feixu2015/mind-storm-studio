@@ -1,11 +1,12 @@
 import { useEffect, useRef, useCallback, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { GitBranch, ArrowLeft, Download, Search, ChevronUp, ChevronDown, Edit3 } from "lucide-react";
+import { GitBranch, ArrowLeft, Download, Search, ChevronUp, ChevronDown, Edit3, Minimize2, Loader2, Archive } from "lucide-react";
 import { ConversationNode, ChatTree, Message, generateId } from "@/types/chat";
 import ChatMessage from "./ChatMessage";
 import ChatInput from "./ChatInput";
 import * as db from "@/lib/chatDb";
 import { useToast } from "@/hooks/use-toast";
+import { supabase } from "@/integrations/supabase/client";
 
 interface ChatPanelProps {
   node: ConversationNode;
@@ -36,9 +37,21 @@ function nodeToMarkdown(node: ConversationNode, tree: ChatTree): string {
   }
   md += `---\n\n`;
 
-  for (const msg of node.messages) {
+  let hasInsertedCompressed = false;
+  for (let i = 0; i < node.messages.length; i++) {
+    const msg = node.messages[i];
     const label = msg.role === "user" ? "**用户**" : "**AI**";
     md += `${label}\n\n${msg.content}\n\n---\n\n`;
+
+    if (node.compressed_context && !hasInsertedCompressed && i === (node.original_message_count || 0) - 1) {
+      hasInsertedCompressed = true;
+      md += `## 📋 压缩上下文\n\n${node.compressed_context}\n\n---\n\n`;
+    }
+  }
+
+  // 如果压缩点在所有消息之后（或没有消息），追加到末尾
+  if (node.compressed_context && !hasInsertedCompressed) {
+    md += `## 📋 压缩上下文\n\n${node.compressed_context}\n\n---\n\n`;
   }
 
   return md.trimEnd() + "\n";
@@ -63,8 +76,207 @@ export default function ChatPanel({
   const [currentSearchIndex, setCurrentSearchIndex] = useState(0);
   const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(null);
   const [editingMessageContent, setEditingMessageContent] = useState("");
-  const { toast } = useToast();  // 添加useToast hook
-  
+  const [isCompressing, setIsCompressing] = useState(false);
+  const { toast } = useToast();
+  const [nodeKey, setNodeKey] = useState(0);
+  const [timelineTooltip, setTimelineTooltip] = useState<{ index: number; summary: string; wordCount: number; y: number } | null>(null);
+
+  useEffect(() => {
+    setNodeKey(prev => prev + 1);
+  }, [node.compressed_context, node.context_compressed_at, node.original_message_count]);
+
+  const estimateTokenUsage = useCallback(() => {
+    let totalChars = 0;
+    const totalTokens = 32000; // Gemini 3.1 Pro的实际上下文窗口
+    
+    if (node.compressed_context && node.original_message_count !== undefined) {
+      // 有压缩上下文时，只计算压缩内容 + 压缩后的新消息
+      totalChars += node.compressed_context.length;
+      
+      // 只计算压缩点之后的新消息
+      const newMessages = node.messages.slice(node.original_message_count);
+      totalChars += newMessages.reduce((sum, msg) => sum + msg.content.length, 0);
+    } else {
+      // 没有压缩上下文时，计算所有消息
+      totalChars = node.messages.reduce((sum, msg) => sum + msg.content.length, 0);
+    }
+    
+    const tokenCount = Math.ceil(totalChars / 4);
+    const ratio = (tokenCount / totalTokens) * 100;
+    return { used: tokenCount, total: totalTokens, ratio };
+  }, [node.messages, node.compressed_context, node.original_message_count]);
+
+  const handleCompressContext = useCallback(async () => {
+    // === TEMP DEBUG LOGS - REMOVE LATER ===
+    console.log('[DEBUG] 🚀 开始执行上下文压缩流程');
+    console.log('[DEBUG] 压缩参数:', {
+      isCompressing: isCompressing,
+      nodeMessagesLength: node.messages.length,
+      nodeId: node.id,
+      hasOnUpdateNode: !!onUpdateNode
+    });
+    // =====================================
+    
+    if (isCompressing || node.messages.length === 0) {
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.log('[DEBUG] ⚠️ 压缩条件不满足，跳过执行');
+      if (isCompressing) console.log('[DEBUG] 原因: 正在压缩中 (isCompressing=true)');
+      if (node.messages.length === 0) console.log('[DEBUG] 原因: 消息数量为0');
+      // =====================================
+      return;
+    }
+    
+    setIsCompressing(true);
+    
+    try {
+      const content = node.messages.map(msg => `${msg.role}: ${msg.content}`).join('\n');
+      
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.log('[DEBUG] 📝 准备发送压缩请求到Edge Function');
+      console.log('[DEBUG] 请求内容预览:', {
+        contentLength: content.length,
+        messageCount: node.messages.length,
+        firstMessagePreview: node.messages[0]?.content?.substring(0, 50) + '...',
+        lastMessagePreview: node.messages[node.messages.length - 1]?.content?.substring(0, 50) + '...'
+      });
+      console.log('[DEBUG] 调用 /functions/v1/chat 端点进行压缩');
+      // =====================================
+      
+      const resp = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          },
+          body: JSON.stringify({
+            messages: [
+              {
+                role: 'system',
+                content: `你是一个对话摘要专家。请将以下对话压缩为简洁的上下文摘要，保留所有关键信息和决策点，但大幅减少token使用。
+
+压缩要求：
+1. 保持原始对话的核心意图和关键决策
+2. 移除重复和冗余内容
+3. 保留专业术语和重要数据
+4. 输出应为连贯的段落，不超过原始内容的20%
+5. 用中文输出
+6. 只输出压缩后的内容，不要其他解释`,
+              },
+              {
+                role: 'user',
+                content,
+              },
+            ],
+          }),
+        }
+      );
+
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || `HTTP ${resp.status}`);
+      }
+
+      // Read streaming response
+      const reader = resp.body?.getReader();
+      if (!reader) throw new Error('No response body');
+      const decoder = new TextDecoder();
+      let textBuffer = '';
+      let compressedContent = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        textBuffer += decoder.decode(value, { stream: true });
+
+        let newlineIndex: number;
+        while ((newlineIndex = textBuffer.indexOf('\n')) !== -1) {
+          let line = textBuffer.slice(0, newlineIndex);
+          textBuffer = textBuffer.slice(newlineIndex + 1);
+          if (line.endsWith('\r')) line = line.slice(0, -1);
+          if (line.startsWith(':') || line.trim() === '') continue;
+          if (!line.startsWith('data: ')) continue;
+
+          const jsonStr = line.slice(6).trim();
+          if (jsonStr === '[DONE]') break;
+
+          try {
+            const parsed = JSON.parse(jsonStr);
+            const delta = parsed.choices?.[0]?.delta?.content;
+            if (delta) compressedContent += delta;
+          } catch { /* skip malformed */ }
+        }
+      }
+      
+      const originalMessageCount = node.messages.length;
+      
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.log('[DEBUG] ✅ Edge Function 调用成功');
+      console.log('[DEBUG] 压缩结果:', {
+        compressedContentLength: compressedContent?.length || 0,
+        compressedContentPreview: compressedContent?.substring(0, 100) + '...',
+        originalMessageCount: originalMessageCount,
+        compressionRatio: compressedContent ? Math.round((compressedContent.length / content.length) * 100) : 'N/A',
+        isCompressedContentValid: !!compressedContent && compressedContent.length > 0
+      });
+      
+      if (!compressedContent || compressedContent.length === 0) {
+        console.warn('[DEBUG] ⚠️ 压缩内容为空或无效，可能AI服务返回了空结果');
+        throw new Error('AI压缩服务返回了空结果');
+      }
+      // =====================================
+
+      onUpdateNode?.(node.id, {
+        compressed_context: compressedContent,
+        context_compressed_at: new Date().toISOString(),
+        original_message_count: originalMessageCount
+      } as Partial<ConversationNode>);
+      
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.log('[DEBUG] 💾 已调用 onUpdateNode 更新节点数据');
+      console.log('[DEBUG] 更新的字段:', {
+        compressed_context: compressedContent?.substring(0, 50) + '...',
+        context_compressed_at: new Date().toISOString(),
+        original_message_count: originalMessageCount
+      });
+      // =====================================
+
+      toast({
+        title: "上下文压缩成功",
+        description: `已压缩${originalMessageCount}条消息`
+      });
+      
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.log('[DEBUG] 🎉 上下文压缩流程完成！');
+      // =====================================
+    } catch (error) {
+      console.error("压缩上下文失败:", error);
+      toast({
+        title: "压缩失败",
+        description: "AI服务调用失败，请稍后重试",
+        variant: "destructive"
+      });
+      
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.error('[DEBUG] 🚨 压缩流程异常终止');
+      if (error instanceof Error) {
+        console.error('[DEBUG] 异常详情:', {
+          message: error.message,
+          stack: error.stack?.split('\n').slice(0, 3).join('\n')
+        });
+      } else {
+        console.error('[DEBUG] 异常详情:', error);
+      }
+      // =====================================
+    } finally {
+      setIsCompressing(false);
+      // === TEMP DEBUG LOGS - REMOVE LATER ===
+      console.log('[DEBUG] 🔚 压缩状态已重置 (isCompressing=false)');
+      // =====================================
+    }
+  }, [isCompressing, node, onUpdateNode, toast]);
+
   // 找到最后一条用户消息的索引
   const getLastUserMessageIndex = useCallback(() => {
     for (let i = node.messages.length - 1; i >= 0; i--) {
@@ -98,9 +310,22 @@ export default function ChatPanel({
   }, [onBranch, node.messages, startEditingLastUserMessage]);
 
   // 调用 AI 接口的辅助函数
-  const callAI = useCallback(async (messages: Array<{ role: string; content: string }>, nodeId: string) => {
+  const callAI = useCallback(async (messages: Array<{ role: string; content: string }>, nodeId: string, compressedContext?: string) => {
     setIsLoading(true);
     const controller = new AbortController();
+
+    const messagesToSend: Array<{ role: string; content: string }> = [];
+
+    if (compressedContext) {
+      messagesToSend.push({
+        role: "system",
+        content: `以下是之前对话的压缩摘要，请作为上下文参考：\n\n${compressedContext}`,
+      });
+    }
+
+    messages.forEach((m) => {
+      messagesToSend.push({ role: m.role, content: m.content });
+    });
 
     try {
       const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`, {
@@ -109,7 +334,7 @@ export default function ChatPanel({
           "Content-Type": "application/json",
           Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
         },
-        body: JSON.stringify({ messages }),
+        body: JSON.stringify({ messages: messagesToSend }),
         signal: controller.signal,
       });
 
@@ -229,14 +454,15 @@ export default function ChatPanel({
       setEditingMessageIndex(null);
       setEditingMessageContent("");
 
-      // 获取编辑后的消息列表（只发送到当前编辑消息为止）
-      const messagesToSend = node.messages.slice(0, editingMessageIndex + 1).map(m => ({
+      // 获取编辑后的消息列表（只发送到压缩后的新消息为止）
+      const startIdx = node.original_message_count ?? 0;
+      const messagesToSend = node.messages.slice(startIdx, editingMessageIndex + 1).map(m => ({
         role: m.role,
         content: m.content,
       }));
 
       // 直接调用 AI 接口，不通过 onSend（避免创建新用户消息）
-      await callAI(messagesToSend, node.id);
+      await callAI(messagesToSend, node.id, node.compressed_context);
     }
   }, [editingMessageIndex, node, onUpdateNode, callAI]);
 
@@ -337,15 +563,16 @@ export default function ChatPanel({
   
   // 滚动到指定消息
   const scrollToMessage = useCallback((index: number) => {
-    const element = document.getElementById(`message-${index}`);
-    if (element && scrollRef.current) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      // 高亮显示该消息，使用更柔和的颜色
-      element.classList.add('bg-yellow-100/30', 'dark:bg-yellow-900/30');
-      setTimeout(() => {
-        element.classList.remove('bg-yellow-100/30', 'dark:bg-yellow-900/30');
-      }, 1500);
-    }
+    requestAnimationFrame(() => {
+      const element = document.getElementById(`message-${index}`);
+      if (element && scrollRef.current) {
+        element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        element.classList.add('bg-yellow-100/30', 'dark:bg-yellow-900/30');
+        setTimeout(() => {
+          element.classList.remove('bg-yellow-100/30', 'dark:bg-yellow-900/30');
+        }, 1500);
+      }
+    });
   }, []);
   
   // 处理回车键执行搜索
@@ -395,44 +622,61 @@ export default function ChatPanel({
     URL.revokeObjectURL(url);
   }, [node, tree]);
 
+  // 计算Token用量和压缩状态
+  const { used, total, ratio } = estimateTokenUsage();
+  const isHighUsage = ratio > 80;
+
   return (
     <div className="flex h-full">
       {/* 左侧时间轴导航 - 仅在宽屏显示 */}
-      <div className="w-16 border-r border-border hidden md:block relative">
-        <div className="h-full flex flex-col items-center pt-4 pb-8">
+      <div className="w-8 border-r border-border hidden md:block relative">
+        <div className="h-full flex flex-col items-center pt-4 pb-8 overflow-y-auto">
           {node.messages.map((msg, idx) => {
-            // 获取消息摘要（最多20个字符）和字数统计
-            const summary = msg.content.length <= 20 
-              ? msg.content 
+            const summary = msg.content.length <= 20
+              ? msg.content
               : msg.content.substring(0, 20) + '...';
             const wordCount = msg.content.split(/\s+/).filter(word => word.length > 0).length;
-            
+
             return (
-              <div key={`timeline-container-${idx}`} className="relative group">
+              <div
+                key={`timeline-container-${idx}`}
+                className="relative group"
+                onMouseEnter={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setTimelineTooltip({ index: idx, summary, wordCount, y: rect.top });
+                }}
+                onMouseLeave={() => setTimelineTooltip(null)}
+              >
                 <button
-                  key={`timeline-${idx}`}
                   onClick={() => scrollToMessage(idx)}
                   className={`
-                    w-3 h-3 rounded-full mx-1 my-1 transition-colors
+                    w-2.5 h-2.5 rounded-full transition-colors
                     ${(searchResults.length > 0 && searchResults.includes(idx))
                       ? "bg-yellow-500/70 ring-2 ring-yellow-300/50 scale-125"
                       : (searchResults.length > 0 && idx === searchResults[currentSearchIndex])
                         ? "bg-primary/80 ring-2 ring-primary/50 scale-150 z-10"
                         : msg.role === 'user'
-                          ? "bg-blue-500/70 hover:bg-blue-600/80"  // 用户消息为半透明蓝色
-                          : "bg-green-500/70 hover:bg-green-600/80"}  // AI消息为半透明绿色
+                          ? "bg-blue-500/70 hover:bg-blue-600/80"
+                          : "bg-green-500/70 hover:bg-green-600/80"}
                   `}
                   aria-label={`${msg.role === 'user' ? '用户' : 'AI'}消息: ${summary}`}
                 />
-                {/* 悬停提示 */}
-                <div className="absolute left-5 -top-1/2 hidden group-hover:flex bg-gray-800 text-white text-xs rounded px-2 py-1 z-20 whitespace-nowrap">
-                  {summary} ({wordCount} 字)
-                  <div className="absolute left-[-4px] top-1/2 w-0 h-0 border-t-[6px] border-b-[6px] border-r-[6px] border-r-gray-800 border-t-transparent border-b-transparent"></div>
-                </div>
               </div>
             )
           })}
         </div>
+
+        {/* Tooltip rendered outside overflow container */}
+        {timelineTooltip && (
+          <div
+            className="absolute left-full top-0 z-50 bg-popover border border-border rounded-md px-2.5 py-1.5 text-xs shadow-md pointer-events-none whitespace-nowrap"
+            style={{ top: timelineTooltip.y - 40 }}
+          >
+            {timelineTooltip.summary}
+            <span className="text-muted-foreground ml-1">({timelineTooltip.wordCount} 字)</span>
+            <div className="absolute right-full top-1/2 -translate-y-1/2 w-0 h-0 border-t-[5px] border-b-[5px] border-r-[5px] border-r-popover border-t-transparent border-b-transparent"></div>
+          </div>
+        )}
       </div>
 
       <div className="flex-1 flex flex-col">
@@ -543,10 +787,55 @@ export default function ChatPanel({
             </div>
           </div>
           
+          {/* Token用量显示 */}
+          {node.messages.length > 0 && (
+            <span className={`text-[10px] px-2 py-0.5 rounded-full ml-2 ${
+              ratio > 80 ? "text-red-500 bg-red-500/10 font-bold animate-pulse" :
+              ratio > 50 ? "text-orange-500 bg-orange-500/10" :
+              ratio > 20 ? "text-yellow-500 bg-yellow-500/10" :
+              "text-green-500 bg-green-500/10"
+            }`}>
+              {used}/{total} Token
+            </span>
+          )}
+          
+          {/* 压缩上下文按钮 - 仅显示图标 */}
+          {node.messages.length > 0 && (
+            <button
+              onClick={handleCompressContext}
+              disabled={isCompressing || node.messages.length === 0}
+              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+              title="压缩上下文"
+            >
+              {isCompressing ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Archive className="w-4 h-4" />
+              )}
+            </button>
+          )}
+          
+          {/* === 图标候选方案视觉预览区（开发时使用，上线前删除）=== */}
+          {/* 
+          {node.messages.length > 0 && (
+            <div className="flex items-center gap-2 ml-2 border-l border-border pl-2">
+              <span className="text-[10px] text-muted-foreground">图标预览:</span>
+              <Archive className="w-4 h-4 text-muted-foreground hover:text-foreground cursor-pointer" title="Archive - 归档" />
+              <FileText className="w-4 h-4 text-muted-foreground hover:text-foreground cursor-pointer" title="FileText - 文档" />
+              <FolderArchive className="w-4 h-4 text-muted-foreground hover:text-foreground cursor-pointer" title="FolderArchive - 归档文件夹" />
+              <HardDrive className="w-4 h-4 text-muted-foreground hover:text-foreground cursor-pointer" title="HardDrive - 硬盘" />
+              <Save className="w-4 h-4 text-muted-foreground hover:text-foreground cursor-pointer" title="Save - 保存" />
+              <GitPullRequest className="w-4 h-4 text-muted-foreground hover:text-foreground cursor-pointer" title="GitPullRequest - 合并" />
+              <Minimize2 className="w-4 h-4 text-primary hover:text-foreground cursor-pointer" title="Minimize2 - 最小化 (当前)" />
+            </div>
+          )}
+          {/* =================================================== */}
+          
+          {/* 下载按钮 - 移到最右侧 */}
           {node.messages.length > 0 && (
             <button
               onClick={handleDownload}
-              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors ml-auto"
               title="下载为 Markdown"
             >
               <Download className="w-4 h-4" />
@@ -555,7 +844,7 @@ export default function ChatPanel({
         </div>
 
         {/* Messages */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto relative">
+        <div key={nodeKey} ref={scrollRef} className="flex-1 overflow-y-auto">
           <AnimatePresence mode="popLayout">
             {node.messages.length === 0 ? (
               <motion.div
@@ -604,7 +893,11 @@ export default function ChatPanel({
                 }
 
                 // Now render messages
-                return node.messages.map((msg, i) => {
+                let hasRenderedCompressedContent = false;
+                return node.messages.flatMap((msg, i) => {
+                  const { used, total, ratio } = estimateTokenUsage();
+                  const isHighUsage = ratio > 80;
+
                   // Find child nodes that fork from this message index
                   const childNodesForMessage = node.children
                     .map(childId => tree.nodes[childId])
@@ -612,8 +905,9 @@ export default function ChatPanel({
 
                   console.log('[ChatPanel] Message', i, 'childNodesForMessage:', childNodesForMessage?.length || 0, childNodesForMessage?.map(c => c.title));
 
-                  return (
-                    <div key={`wrapper-${msg.id}`}>
+                  const elements = [];
+                  elements.push(
+                    <div key={`wrapper-${msg.id}`}>      
                       <ChatMessage
                         key={msg.id}
                         message={msg}
@@ -638,6 +932,36 @@ export default function ChatPanel({
                       />
                     </div>
                   );
+
+                  if (node.compressed_context && !hasRenderedCompressedContent && i === node.original_message_count - 1) {
+                    hasRenderedCompressedContent = true;
+                    elements.push(
+                      <div
+                        key="compressed-content"
+                        className="mx-4 my-3 relative"
+                      >
+                        <div className="flex items-center gap-2 mb-1.5 px-1">
+                          <div className="h-px flex-1 bg-border/60" />
+                          <span className="text-[10px] text-muted-foreground/60 tracking-wider uppercase">
+                            已压缩 {node.original_message_count} 条对话
+                          </span>
+                          <div className="h-px flex-1 bg-border/60" />
+                        </div>
+                        <div className="px-3 py-2.5 bg-muted/30 rounded-lg border border-border/40">
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            {node.compressed_context}
+                          </p>
+                          <div className="flex items-center gap-2 mt-1.5 text-[10px] text-muted-foreground/50">
+                            <span>~{Math.ceil(node.compressed_context.length / 4)} tokens</span>
+                            <span>·</span>
+                            <span>{new Date(node.context_compressed_at!).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return elements;
                 });
               })()
             )}
@@ -661,6 +985,7 @@ export default function ChatPanel({
               </div>
             </div>
           )}
+
         </div>
 
         {/* Input */}

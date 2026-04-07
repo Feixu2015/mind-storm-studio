@@ -1,73 +1,215 @@
-# Welcome to your Lovable project
+# Mind Storm Studio 🧠
 
-## Project info
+一个思维风暴工作室应用，结合 AI 聊天、知识图谱可视化和动作面板，帮助用户整理思路、管理对话历史并可视化知识结构。
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
+## 功能特性
 
-## How can I edit this code?
+### 🗨️ 对话系统
+- **AI 聊天交互**: 支持流式 AI 回复，实时显示生成内容
+- **分支对话树**: 从任意消息节点创建分支，探索不同思路
+- **会话管理**: 创建、重命名、删除对话会话
+- **消息历史**: 完整的对话历史持久化存储
 
-There are several ways of editing your application.
+### 🌳 知识管理
+- **知识图谱可视化**: 2D 图谱和 3D 球体展示知识结构
+- **自动主题提取**: 从对话中自动提取知识主题
+- **知识库持久化**: 集成 Supabase 进行数据存储
 
-**Use Lovable**
+### ⚡ 动作面板
+- **蓝图系统**: 提供预设模板快速开始思考
+- **模式切换**: 在"思考"和"行动"模式间自由切换
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
+### 🎨 界面特性
+- **响应式设计**: 支持桌面端和移动端
+- **深色/浅色主题**: 通过 `next-themes` 支持主题切换
+- **流畅动画**: 使用 Framer Motion 实现平滑过渡效果
+- **侧边栏导航**: 可折叠的侧边栏，包含对话列表、分支树和回收站
 
-Changes made via Lovable will be committed automatically to this repo.
+## 技术栈
 
-**Use your preferred IDE**
+| 类别 | 技术 |
+|------|------|
+| **框架** | React 18 + TypeScript |
+| **构建工具** | Vite 5 |
+| **路由** | React Router 6 |
+| **UI 组件** | Radix UI + shadcn/ui |
+| **样式** | Tailwind CSS |
+| **动画** | Framer Motion |
+| **数据可视化** | D3.js + Three.js + Recharts |
+| **后端服务** | Supabase (Edge Functions + Database) |
+| **状态管理** | React Context + Custom Hooks |
+| **测试** | Vitest + React Testing Library |
+| **代码质量** | ESLint |
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
+## 项目结构
 
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
-
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
-npm run dev
+```
+mind-storm-studio/
+├── src/
+│   ├── components/
+│   │   ├── action/          # 动作面板组件
+│   │   ├── chat/            # 聊天相关组件
+│   │   │   ├── ChatPanel.tsx      # 主聊天面板
+│   │   │   ├── ChatMessage.tsx    # 消息组件
+│   │   │   ├── ChatInput.tsx      # 输入组件
+│   │   │   ├── ConversationList.tsx # 会话列表
+│   │   │   ├── TreeView.tsx       # 分支树视图
+│   │   │   └── TrashPanel.tsx     # 回收站
+│   │   ├── knowledge/       # 知识图谱组件
+│   │   │   ├── KnowledgeGraphPanel.tsx
+│   │   │   ├── KnowledgeGraph2D.tsx
+│   │   │   └── KnowledgeSphere.tsx
+│   │   ├── ui/              # 通用 UI 组件 (shadcn/ui)
+│   │   ├── NavLink.tsx
+│   │   └── ProtectedRoute.tsx
+│   ├── contexts/
+│   │   └── AuthContext.tsx  # 认证上下文
+│   ├── hooks/
+│   │   ├── useChatTree.ts   # 聊天树核心逻辑
+│   │   ├── use-mobile.tsx
+│   │   └── use-toast.ts
+│   ├── lib/
+│   │   ├── adminAuth.ts     # 管理员认证
+│   │   ├── blueprintDb.ts   # 蓝图数据库
+│   │   ├── chatDb.ts        # 聊天数据库操作
+│   │   ├── knowledgeDb.ts   # 知识数据库操作
+│   │   └── utils.ts
+│   ├── pages/
+│   │   ├── Index.tsx        # 主页面
+│   │   └── NotFound.tsx
+│   ├── types/
+│   │   └── chat.ts          # 类型定义
+│   ├── integrations/        # 第三方集成
+│   ├── App.tsx              # 应用入口
+│   └── main.tsx             # 渲染入口
+├── supabase/
+│   ├── functions/           # Supabase Edge Functions
+│   └── migrations/          # 数据库迁移
+├── public/                  # 静态资源
+├── scripts/                 # 脚本文件
+└── docs/                    # 文档
 ```
 
-**Edit a file directly in GitHub**
+## 快速开始
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+### 环境要求
 
-**Use GitHub Codespaces**
+- Node.js 18+
+- npm 或 bun
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+### 安装
 
-## What technologies are used for this project?
+```bash
+# 克隆仓库
+git clone <YOUR_GIT_URL>
+cd mind-storm-studio
 
-This project is built with:
+# 安装依赖
+npm install
+# 或使用 bun
+bun install
+```
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+### 环境变量
 
-## How can I deploy this project?
+创建 `.env` 文件并配置以下变量：
 
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
+```env
+VITE_SUPABASE_URL=your_supabase_url
+VITE_SUPABASE_PUBLISHABLE_KEY=your_supabase_key
+LOVABLE_API_KEY=your_lovable_api_key
+```
 
-## Can I connect a custom domain to my Lovable project?
+### 运行开发服务器
 
-Yes, you can!
+```bash
+npm run dev
+# 或
+bun run dev
+```
 
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
+访问 `http://localhost:8080`
 
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+### 构建生产版本
+
+```bash
+npm run build
+```
+
+### 运行测试
+
+```bash
+npm run test
+# 或监视模式
+npm run test:watch
+```
+
+## 管理员账户
+
+项目预设了一个管理员账户：
+
+| 字段 | 值 |
+|------|-----|
+| 用户名 | `admin` |
+| 密码 | `Mind@2026` |
+| 角色 | `admin` |
+
+## 可用脚本
+
+| 命令 | 描述 |
+|------|------|
+| `npm run dev` | 启动开发服务器 (端口 8080) |
+| `npm run build` | TypeScript 类型检查 + 生产构建 |
+| `npm run build:dev` | 开发模式构建 |
+| `npm run lint` | 运行 ESLint |
+| `npm run preview` | 预览生产构建 |
+| `npm run test` | 运行测试 |
+| `npm run test:watch` | 运行测试 (监视模式) |
+
+## 部署说明
+
+> **注意**: 当前的认证功能需要部署 Supabase 函数才能完整工作。作为临时解决方案，系统使用简化的客户端认证。
+
+如需完整后端认证：
+
+```bash
+# 部署 Supabase 函数
+supabase functions deploy auth
+
+# 运行数据库迁移
+supabase db push
+```
+
+## 核心架构
+
+### 聊天树系统
+
+应用使用树形结构管理对话：
+
+```
+根节点 (主对话)
+├── 消息1 (用户)
+├── 消息2 (AI)
+└── 分支节点1
+    ├── 消息3 (用户)
+    └── 消息4 (AI)
+```
+
+- 每个对话会话是一个独立的树
+- 可以从任意消息节点创建分支
+- 分支继承父节点的历史消息
+- 支持软删除（移入回收站）
+
+### 数据流
+
+```
+用户输入 → useChatTree.sendMessage() 
+         → 更新本地状态 (即时 UI)
+         → 调用 Supabase Edge Function (流式 AI 回复)
+         → 保存消息到 IndexedDB
+         → 自动提取知识主题
+```
+
+## 许可证
+
+Private - All rights reserved

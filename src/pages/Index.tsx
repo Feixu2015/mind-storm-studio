@@ -1,9 +1,8 @@
 import { useState, useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
-import { ConversationNode } from "@/types/chat";
 import ConversationList from "@/components/chat/ConversationList";
 import TreeView from "@/components/chat/TreeView";
 import ChatPanel from "@/components/chat/ChatPanel";
@@ -11,6 +10,7 @@ import TrashPanel from "@/components/chat/TrashPanel";
 import KnowledgeGraphPanel from "@/components/knowledge/KnowledgeGraphPanel";
 import ActionPanel from "@/components/action/ActionPanel";
 import { linkBlueprintConversation } from "@/lib/blueprintDb";
+import { useAuth } from "@/contexts/AuthContext";
 
 type AppMode = "think" | "action";
 
@@ -36,12 +36,18 @@ const Index = () => {
     createBranch,
     sendMessage,
     stopGeneration,
+    updateNode,
   } = useChatTree();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<"conversations" | "tree" | "trash">("conversations");
   const [graphOpen, setGraphOpen] = useState(false);
   const [appMode, setAppMode] = useState<AppMode>("think");
+  const { logout } = useAuth();
+
+  const handleLogout = async () => {
+    await logout();
+  };
 
   // 自动加载URL参数中的对话
   useEffect(() => {
@@ -98,32 +104,6 @@ const Index = () => {
     setAppMode("think");
     setSidebarTab("tree");
   }, [createNewConversation, conversations]);
-
-  // 更新节点的函数
-  const updateNode = useCallback((nodeId: string, updates: Partial<ConversationNode>) => {
-    if (!tree) return;
-    
-    // 创建新的树结构，更新指定节点
-    const updatedNodes = {
-      ...tree.nodes,
-      [nodeId]: {
-        ...tree.nodes[nodeId],
-        ...updates
-      }
-    };
-    
-    // 更新树状态
-    const updatedTree = {
-      ...tree,
-      nodes: updatedNodes
-    };
-    
-    // 使用 useChatTree 提供的 setState 函数
-    // 注意：我们需要使用 useChatTree 钩子返回的 setTree 函数
-    // 但由于 useChatTree 钩子不直接暴露 setTree，
-    // 我们需要通过其他方式更新，比如调用 refreshTree
-    refreshTree(); // 重新加载树以反映数据库中的更改
-  }, [tree, refreshTree]);
 
   return (
     <div className="flex h-screen w-full bg-background overflow-hidden">
@@ -252,6 +232,15 @@ const Index = () => {
               <span className="text-[10px] font-medium hidden sm:inline">知识图谱</span>
             </button>
           )}
+
+          <button
+            onClick={handleLogout}
+            className="p-1.5 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors flex items-center gap-1.5"
+            title="登出"
+          >
+            <LogOut className="w-4 h-4" />
+            <span className="text-[10px] font-medium hidden sm:inline">登出</span>
+          </button>
         </div>
 
         {/* Content area */}

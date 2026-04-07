@@ -36,6 +36,8 @@ function KnowledgeGraph2D({
   const svgRef = useRef<SVGSVGElement>(null);
   const simulationRef = useRef<d3.Simulation<SimNode, SimLink> | null>(null);
   const renderIdRef = useRef(0);
+  const currentNodesRef = useRef<SimNode[]>([]);
+  const currentLinksRef = useRef<SimLink[]>([]);
   const hasRenderedRef = useRef(false);
   // Store callbacks in refs to avoid triggering re-renders
   const onTopicClickRef = useRef(onTopicClick);
@@ -53,8 +55,7 @@ function KnowledgeGraph2D({
 
     const svg = d3.select(svgRef.current);
     
-    // Always rebuild on data change, but try to preserve simulation state on resize
-    // For simplicity and reliability, always do full rebuild
+    // Full rebuild for every render to ensure correct layout
     svg.selectAll("*").remove();
 
     if (simulationRef.current) {
@@ -62,15 +63,52 @@ function KnowledgeGraph2D({
       simulationRef.current = null;
     }
 
-    const nodes: SimNode[] = topics.map((t) => ({
-      id: t.id,
-      label: t.label,
-      weight: t.weight,
-      color: t.color,
-      isCenter: t.id === centerTopicId,
-      topic: t,
-    }));
+    // 为节点设置合理的初始位置，避免全部从原点开始
+    const nodes: SimNode[] = topics.map((t, index) => {
+      // 如果是中心节点，放在中心位置
+      if (t.id === centerTopicId) {
+        return {
+          id: t.id,
+          label: t.label,
+          weight: t.weight,
+          color: t.color,
+          isCenter: true,
+          topic: t,
+          x: W / 2,
+          y: H / 2
+        };
+      }
+      
+      // 其他节点根据索引分布在圆周上（放射状）或随机分布（力导向）
+      if (layout === "radial") {
+        const angle = (index * 2 * Math.PI) / (topics.length - (centerTopicId ? 1 : 0));
+        const radius = Math.min(W, H) * 0.3;
+        return {
+          id: t.id,
+          label: t.label,
+          weight: t.weight,
+          color: t.color,
+          isCenter: false,
+          topic: t,
+          x: W / 2 + radius * Math.cos(angle),
+          y: H / 2 + radius * Math.sin(angle)
+        };
+      } else {
+        // 力导向布局：随机分布在容器内
+        return {
+          id: t.id,
+          label: t.label,
+          weight: t.weight,
+          color: t.color,
+          isCenter: false,
+          topic: t,
+          x: Math.random() * W,
+          y: Math.random() * H
+        };
+      }
+    });
 
+    currentNodesRef.current = nodes;
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
     const simLinks: SimLink[] = links
       .filter((l) => nodeMap.has(l.source) && nodeMap.has(l.target))
@@ -79,6 +117,7 @@ function KnowledgeGraph2D({
         target: nodeMap.get(l.target)!,
         weight: l.weight,
       }));
+    currentLinksRef.current = simLinks;
 
     const container = svg.append("g");
     svg.call(
@@ -89,85 +128,76 @@ function KnowledgeGraph2D({
     );
 
     // Links
-    const linkEls = container
+    const linkGroup = container
       .append("g")
+      .attr("class", "link-group");
+    const linkEls = linkGroup
       .selectAll("line")
       .data(simLinks)
       .join("line")
       .attr("stroke", "hsl(var(--border))")
-      .attr("stroke-width", 1)
-      .attr("stroke-opacity", 0.5);
+      .attr("stroke-width", (d: SimLink) => Math.max(1, d.weight * 0.5))
+      .attr("stroke-opacity", 0.6);
 
     // Nodes
-    const nodeEls = container
+    const nodeGroup = container
       .append("g")
-      .selectAll<SVGGElement, SimNode>("g")
+      .attr("class", "node-group");
+    const nodeEls = nodeGroup
+      .selectAll("g")
       .data(nodes)
-      .join("g")
-      .attr("cursor", "pointer")
-      .on("mouseover", function (e, d) {
-        e.stopPropagation();
-        onTopicHoverRef.current(d.topic, e as any);
-      })
-      .on("mouseout", function (e, d) {
-        e.stopPropagation();
-        onTopicHoverRef.current(null);
-      })
-      .on("click", (e, d) => {
-        e.stopPropagation();
-        onTopicClickRef.current(d.topic);
-        highlightNode(d, nodeEls, linkEls as any);
-      })
-      .call(
-        d3
-          .drag<SVGGElement, SimNode>()
-          .on("start", (e, d) => {
-            if (!e.active) simulationRef.current?.alphaTarget(0.3).restart();
-            d.fx = d.x;
-            d.fy = d.y;
-          })
-          .on("drag", (e, d) => {
-            d.fx = e.x;
-            d.fy = e.y;
-          })
-          .on("end", (e, d) => {
-            if (!e.active) simulationRef.current?.alphaTarget(0);
-            d.fx = null;
-            d.fy = null;
-          })
-      );
+      .join(
+        enter => {
+          const g = enter.append("g")
+            .attr("opacity", 0);
+          
+          // Circle
+          g.append("circle")
+            .attr("r", d => d.isCenter ? 28 : Math.max(12, d.weight * 2))
+            .attr("fill", d => d.color)
+            .attr("stroke", "hsl(var(--border))")
+            .attr("stroke-width", d => d.isCenter ? 2.5 : 1.5)
+            .attr("stroke-opacity", 1);
+          
+          // Label
+          g.append("text")
+            .attr("text-anchor", "middle")
+            .attr("dy", d => d.isCenter ? "32" : "22")
+            .attr("font-size", d => d.isCenter ? "12px" : "10px")
+            .attr("fill", "hsl(var(--foreground))")
+            .attr("pointer-events", "none")
+            .text(d => d.label);
+          
+          // Animate enter
+          g.transition()
+            .duration(300)
+            .attr("opacity", 1)
+            .attr("transform", d => `translate(${d.x},${d.y})`);
+          
+          return g;
+        },
+        update => update,
+        exit => {
+          exit.transition()
+            .duration(300)
+            .attr("opacity", 0)
+            .remove();
+          return exit;
+        }
+      )
+      .on("click", (_, d) => onTopicClickRef.current?.(d.topic))
+      .on("mouseover", (event, d) => onTopicHoverRef.current?.(d.topic, event))
+      .on("mouseout", () => onTopicHoverRef.current?.(null));
 
-    nodeEls
-      .append("circle")
-      .attr("r", (d) => (d.isCenter ? 26 : 17))
-      .attr("fill", (d) => `${d.color}20`)
-      .attr("stroke", (d) => d.color)
-      .attr("stroke-width", (d) => (d.isCenter ? 2.5 : 1.5));
-
-    nodeEls
-      .append("text")
-      .text((d) => (d.label.length > 6 ? d.label.slice(0, 5) + "…" : d.label))
-      .attr("text-anchor", "middle")
-      .attr("dominant-baseline", "central")
-      .attr("font-size", (d) => (d.isCenter ? "11px" : "10px"))
-      .attr("font-weight", (d) => (d.isCenter ? "500" : "400"))
-      .attr("fill", (d) => d.color)
-      .attr("pointer-events", "none");
-
-    // Radial layout: fix positions
+    // 根据布局类型调整力导向参数
+    let chargeStrength = -300;
+    let linkDistance = 80;
+    let collisionRadius = (d: SimNode) => (d.isCenter ? 35 : Math.max(20, d.weight * 2.5));
+    
     if (layout === "radial") {
-      const center = nodes.find((n) => n.isCenter);
-      const rest = nodes.filter((n) => !n.isCenter);
-      const r = Math.min(W, H) * 0.32;
-      if (center) {
-        center.fx = W / 2;
-        center.fy = H / 2;
-      }
-      rest.forEach((n, i) => {
-        const angle = (2 * Math.PI * i) / rest.length - Math.PI / 2;
-        n.fx = W / 2 + r * Math.cos(angle);
-        n.fy = H / 2 + r * Math.sin(angle);
-      });
+      // 放射状布局：更强的中心引力，更弱的节点斥力
+      chargeStrength = -150;
+      linkDistance = 100;
     }
 
     const simulation = d3
@@ -177,17 +207,39 @@ function KnowledgeGraph2D({
         d3
           .forceLink<SimNode, SimLink>(simLinks)
           .id((d) => d.id)
-          .distance(layout === "radial" ? 90 : 80)
-          .strength(0.5)
+          .distance(linkDistance)
+          .strength(layout === "radial" ? 0.9 : 0.7)
       )
-      .force("charge", d3.forceManyBody().strength(-200))
-      .force("center", d3.forceCenter(W / 2, H / 2).strength(0.05))
+      .force("charge", d3.forceManyBody().strength(chargeStrength))
+      .force("center", d3.forceCenter(W / 2, H / 2).strength(layout === "radial" ? 0.15 : 0.02))
       .force(
         "collision",
-        d3.forceCollide<SimNode>().radius((d) => (d.isCenter ? 32 : 22))
-      )
-      .velocityDecay(0.4)
-      .alphaDecay(0.05)
+        d3.forceCollide<SimNode>().radius(collisionRadius)
+      );
+
+    // 为放射状布局添加径向约束力
+    if (layout === "radial") {
+      const radialForce = (alpha: number) => {
+        const radius = Math.min(W, H) * 0.35;
+        nodes.forEach((d) => {
+          if (!d.isCenter) {
+            const dx = d.x! - W / 2;
+            const dy = d.y! - H / 2;
+            const currentRadius = Math.sqrt(dx * dx + dy * dy);
+            if (currentRadius > 0) {
+              const scale = alpha * 0.1 * (radius - currentRadius) / currentRadius;
+              d.vx! += dx * scale;
+              d.vy! += dy * scale;
+            }
+          }
+        });
+      };
+      simulation.force("radial", radialForce);
+    }
+
+    simulation
+      .velocityDecay(0.3)
+      .alphaDecay(0.02)
       .on("tick", () => {
         if (currentId !== renderIdRef.current) return;
         linkEls
@@ -195,6 +247,16 @@ function KnowledgeGraph2D({
           .attr("y1", (d: any) => d.source.y)
           .attr("x2", (d: any) => d.target.x)
           .attr("y2", (d: any) => d.target.y);
+        nodeEls.attr("transform", (d) => `translate(${d.x},${d.y})`);
+      })
+      .on("end", () => {
+        // 模拟结束时确保所有节点都在可视范围内
+        nodeEls.each((d: SimNode) => {
+          if (d.x! < 20) d.x = 20;
+          if (d.x! > W - 20) d.x = W - 20;
+          if (d.y! < 20) d.y = 20;
+          if (d.y! > H - 20) d.y = H - 20;
+        });
         nodeEls.attr("transform", (d) => `translate(${d.x},${d.y})`);
       });
 
@@ -211,24 +273,26 @@ function KnowledgeGraph2D({
     });
   }, [topics, links, layout, centerTopicId]);
 
+  // Initial render and re-render on props change
   useEffect(() => {
     render();
-    let timeout: ReturnType<typeof setTimeout>;
-    const resizeObserver = new ResizeObserver(() => {
-      clearTimeout(timeout);
-      timeout = setTimeout(render, 100);
-    });
-    if (containerRef.current) resizeObserver.observe(containerRef.current);
-    return () => {
-      clearTimeout(timeout);
-      resizeObserver.disconnect();
-      if (simulationRef.current) {
-        simulationRef.current.stop();
-        simulationRef.current = null;
-      }
-      hasRenderedRef.current = false;
-    };
   }, [render]);
+
+  // Handle container resize
+  useEffect(() => {
+    if (!containerRef.current) return;
+    
+    const resizeObserver = new ResizeObserver(() => {
+      render();
+    });
+    
+    resizeObserver.observe(containerRef.current);
+    
+    return () => {
+      resizeObserver.disconnect();
+      simulationRef.current?.stop();
+    };
+  }, []);
 
   return (
     <div ref={containerRef} className="w-full h-full">
@@ -257,17 +321,27 @@ function highlightNode(
 
 // 自定义比较函数，深度比较关键props
 function arePropsEqual(prevProps: KnowledgeGraph2DProps, nextProps: KnowledgeGraph2DProps) {
-  // 比较topics数组内容（基于id）
+  // 比较topics数组内容（基于id和关键属性）
   if (prevProps.topics.length !== nextProps.topics.length) return false;
   for (let i = 0; i < prevProps.topics.length; i++) {
-    if (prevProps.topics[i].id !== nextProps.topics[i].id) return false;
+    const prevTopic = prevProps.topics[i];
+    const nextTopic = nextProps.topics[i];
+    if (prevTopic.id !== nextTopic.id || 
+        prevTopic.label !== nextTopic.label || 
+        prevTopic.weight !== nextTopic.weight ||
+        prevTopic.color !== nextTopic.color) {
+      return false;
+    }
   }
   
-  // 比较links数组内容（基于source和target）
+  // 比较links数组内容
   if (prevProps.links.length !== nextProps.links.length) return false;
   for (let i = 0; i < prevProps.links.length; i++) {
-    if (prevProps.links[i].source !== nextProps.links[i].source || 
-        prevProps.links[i].target !== nextProps.links[i].target) {
+    const prevLink = prevProps.links[i];
+    const nextLink = nextProps.links[i];
+    if (prevLink.source !== nextLink.source || 
+        prevLink.target !== nextLink.target || 
+        prevLink.weight !== nextLink.weight) {
       return false;
     }
   }
