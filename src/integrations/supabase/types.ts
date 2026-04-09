@@ -212,28 +212,40 @@ export type Database = {
       }
       conversation_nodes: {
         Row: {
+          compressed_context: string | null
+          context_compressed_at: string | null
           conversation_id: string
           created_at: string
           deleted_at: string | null
           id: string
+          original_message_count: number | null
           parent_node_id: string | null
           title: string
+          updated_at: string | null
         }
         Insert: {
+          compressed_context?: string | null
+          context_compressed_at?: string | null
           conversation_id: string
           created_at?: string
           deleted_at?: string | null
           id?: string
+          original_message_count?: number | null
           parent_node_id?: string | null
           title?: string
+          updated_at?: string | null
         }
         Update: {
+          compressed_context?: string | null
+          context_compressed_at?: string | null
           conversation_id?: string
           created_at?: string
           deleted_at?: string | null
           id?: string
+          original_message_count?: number | null
           parent_node_id?: string | null
           title?: string
+          updated_at?: string | null
         }
         Relationships: [
           {
