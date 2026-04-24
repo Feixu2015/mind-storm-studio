@@ -31,7 +31,7 @@ export async function loadSystemPromptTemplates(query = ""): Promise<SystemPromp
     .order("updated_at", { ascending: false });
 
   if (query.trim()) {
-    const q = query.trim().replaceAll("%", "");
+    const q = query.trim().replace(/%/g, "");
     request = request.or(`title.ilike.%${q}%,description.ilike.%${q}%,content.ilike.%${q}%`);
   }
 
