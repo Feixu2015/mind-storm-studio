@@ -305,6 +305,7 @@ export type Database = {
           created_at: string
           deleted_at: string | null
           id: string
+          system_prompt_template_id: string | null
           title: string
           updated_at: string
         }
@@ -312,6 +313,7 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           id?: string
+          system_prompt_template_id?: string | null
           title?: string
           updated_at?: string
         }
@@ -319,10 +321,19 @@ export type Database = {
           created_at?: string
           deleted_at?: string | null
           id?: string
+          system_prompt_template_id?: string | null
           title?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "conversations_system_prompt_template_id_fkey"
+            columns: ["system_prompt_template_id"]
+            isOneToOne: false
+            referencedRelation: "system_prompt_templates"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       knowledge_topics: {
         Row: {
@@ -418,6 +429,39 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      system_prompt_templates: {
+        Row: {
+          content: string
+          created_at: string
+          description: string
+          id: string
+          is_active: boolean
+          is_global: boolean
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          content?: string
+          created_at?: string
+          description?: string
+          id?: string
+          is_active?: boolean
+          is_global?: boolean
+          title?: string
+          updated_at?: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          description?: string
+          id?: string
+          is_active?: boolean
+          is_global?: boolean
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       users: {
         Row: {
