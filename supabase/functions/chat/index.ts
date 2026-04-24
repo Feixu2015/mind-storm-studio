@@ -36,14 +36,7 @@ serve(async (req) => {
         },
         body: JSON.stringify({
           model: "google/gemini-3.1-pro-preview",
-          messages: [
-            {
-              role: "system",
-              content:
-                "You are a helpful, knowledgeable AI assistant. You answer questions clearly and concisely. Use markdown formatting when appropriate. Keep your responses focused and relevant to the topic being discussed.",
-            },
-            ...messages,
-          ],
+          messages,
           stream: true,
         }),
       }

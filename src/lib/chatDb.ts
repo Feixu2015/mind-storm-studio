@@ -6,6 +6,7 @@ export interface ConversationSummary {
   title: string;
   createdAt: string;
   updatedAt: string;
+  systemPromptTemplateId?: string | null;
 }
 
 export interface DeletedBranch {
@@ -19,9 +20,9 @@ export interface DeletedBranch {
 
 // Load all conversation summaries
 export async function loadConversations(): Promise<ConversationSummary[]> {
-  const { data, error } = await supabase
+  const { data, error } = await (supabase as any)
     .from("conversations")
-    .select("id, title, created_at, updated_at")
+    .select("id, title, created_at, updated_at, system_prompt_template_id")
     .is("deleted_at", null)
     .order("updated_at", { ascending: false });
 
@@ -31,6 +32,7 @@ export async function loadConversations(): Promise<ConversationSummary[]> {
     title: c.title,
     createdAt: c.created_at,
     updatedAt: c.updated_at,
+    systemPromptTemplateId: c.system_prompt_template_id,
   }));
 }
 
@@ -100,10 +102,13 @@ export async function loadConversationTree(conversationId: string): Promise<Chat
 }
 
 // Create a new conversation with root node
-export async function createConversation(title = "新对话"): Promise<{ conversationId: string; rootNodeId: string }> {
-  const { data: conv, error: convErr } = await supabase
+export async function createConversation(
+  title = "新对话",
+  systemPromptTemplateId?: string | null
+): Promise<{ conversationId: string; rootNodeId: string }> {
+  const { data: conv, error: convErr } = await (supabase as any)
     .from("conversations")
-    .insert({ title })
+    .insert({ title, system_prompt_template_id: systemPromptTemplateId ?? null })
     .select("id")
     .single();
 
