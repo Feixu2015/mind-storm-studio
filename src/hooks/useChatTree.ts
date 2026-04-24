@@ -10,6 +10,7 @@ import { toast } from "@/hooks/use-toast";
 import * as db from "@/lib/chatDb";
 import type { ConversationSummary } from "@/lib/chatDb";
 import { extractTopics } from "@/lib/knowledgeDb";
+import { getConversationSystemPrompt } from "@/lib/systemPromptDb";
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
 
@@ -41,14 +42,15 @@ export function useChatTree() {
     }
   }, []);
 
-  const createNewConversation = useCallback(async () => {
+  const createNewConversation = useCallback(async (systemPromptTemplateId?: string | null) => {
     try {
-      const { conversationId, rootNodeId } = await db.createConversation();
+      const { conversationId, rootNodeId } = await db.createConversation("新对话", systemPromptTemplateId);
       const newConv: ConversationSummary = {
         id: conversationId,
         title: "新对话",
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
+        systemPromptTemplateId: systemPromptTemplateId ?? null,
       };
       setConversations((prev) => [newConv, ...prev]);
 
@@ -246,6 +248,15 @@ export function useChatTree() {
       setIsLoading(true);
 
       const messagesToSend: Array<{ role: string; content: string }> = [];
+
+      const systemPrompt = await getConversationSystemPrompt(activeConversationId).catch((error) => {
+        console.error("Failed to load system prompt:", error);
+        return null;
+      });
+
+      if (systemPrompt) {
+        messagesToSend.push({ role: "system", content: systemPrompt });
+      }
 
       if (currentNode.compressed_context) {
         messagesToSend.push({
