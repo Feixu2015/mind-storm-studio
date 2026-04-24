@@ -410,6 +410,19 @@ export function useChatTree() {
     [tree, isLoading, activeConversationId]
   );
 
+  useEffect(() => {
+    const pending = pendingInitialPromptRef.current;
+    if (!pending || isLoading) return;
+    if (activeConversationId !== pending.conversationId || tree?.activeNodeId !== pending.nodeId) return;
+
+    pendingInitialPromptRef.current = null;
+    sendMessage(pending.content, {
+      conversationId: pending.conversationId,
+      nodeId: pending.nodeId,
+      node: pending.node,
+    });
+  }, [activeConversationId, tree?.activeNodeId, isLoading, sendMessage]);
+
   const stopGeneration = useCallback(() => {
     abortRef.current?.abort();
     setIsLoading(false);
