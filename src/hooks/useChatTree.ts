@@ -21,6 +21,12 @@ export function useChatTree() {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingTree, setIsLoadingTree] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const pendingInitialPromptRef = useRef<{
+    content: string;
+    conversationId: string;
+    nodeId: string;
+    node: ConversationNode;
+  } | null>(null);
 
   const activeNode = tree ? tree.nodes[tree.activeNodeId] : null;
 
@@ -69,13 +75,12 @@ export function useChatTree() {
       setActiveConversationId(conversationId);
 
       if (initialPrompt?.trim()) {
-        setTimeout(() => {
-          sendMessage(initialPrompt.trim(), {
-            conversationId,
-            nodeId: rootNodeId,
-            node: rootNode,
-          });
-        }, 0);
+        pendingInitialPromptRef.current = {
+          content: initialPrompt.trim(),
+          conversationId,
+          nodeId: rootNodeId,
+          node: rootNode,
+        };
       }
     } catch (e) {
       console.error("Failed to create conversation:", e);
