@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut, Settings } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
 import ConversationList from "@/components/chat/ConversationList";
 import TreeView from "@/components/chat/TreeView";
@@ -9,6 +9,8 @@ import ChatPanel from "@/components/chat/ChatPanel";
 import TrashPanel from "@/components/chat/TrashPanel";
 import KnowledgeGraphPanel from "@/components/knowledge/KnowledgeGraphPanel";
 import ActionPanel from "@/components/action/ActionPanel";
+import NewConversationDialog from "@/components/chat/NewConversationDialog";
+import SystemPromptSettings from "@/components/settings/SystemPromptSettings";
 import { linkBlueprintConversation } from "@/lib/blueprintDb";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -42,6 +44,8 @@ const Index = () => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<"conversations" | "tree" | "trash">("conversations");
   const [graphOpen, setGraphOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [newConversationOpen, setNewConversationOpen] = useState(false);
   const [appMode, setAppMode] = useState<AppMode>("think");
   const { logout } = useAuth();
 
@@ -88,9 +92,14 @@ const Index = () => {
     setSidebarTab("tree");
   };
 
+  const handleCreateConversation = useCallback(async (systemPromptTemplateId?: string | null) => {
+    await createNewConversation(systemPromptTemplateId);
+    setSidebarTab("tree");
+  }, [createNewConversation]);
+
   const handleCreateThinkFromBlueprint = useCallback(async (blueprintId: string) => {
     // Create a new conversation linked to this blueprint
-    await createNewConversation();
+    await createNewConversation(null);
     // After creation, the activeConversationId will be set
     // We link it in a timeout to ensure state is updated
     setTimeout(async () => {
