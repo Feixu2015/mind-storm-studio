@@ -169,7 +169,7 @@ const Index = () => {
                     selectConversation(id);
                     setSidebarTab("tree");
                   }}
-                  onCreate={createNewConversation}
+                  onCreate={() => setNewConversationOpen(true)}
                   onDelete={deleteConversation}
                   onRename={renameConversation}
                   onSelectNode={handleSelectNode}
@@ -231,6 +231,15 @@ const Index = () => {
 
           <div className="flex-1" />
 
+          <button
+            onClick={() => setSettingsOpen(true)}
+            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5"
+            title="设置"
+          >
+            <Settings className="w-4 h-4" />
+            <span className="text-[10px] font-medium hidden sm:inline">设置</span>
+          </button>
+
           {appMode === "think" && (
             <button
               onClick={() => setGraphOpen(true)}
@@ -291,7 +300,7 @@ const Index = () => {
                   支持分支对话的 AI 思考工具。创建新对话开始思考。
                 </p>
                 <button
-                  onClick={createNewConversation}
+                  onClick={() => setNewConversationOpen(true)}
                   className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors"
                 >
                   新建对话
