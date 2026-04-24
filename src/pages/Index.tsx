@@ -323,6 +323,12 @@ const Index = () => {
         onClose={() => setGraphOpen(false)}
         onNavigateConversation={handleGraphNavigate}
       />
+      <NewConversationDialog
+        open={newConversationOpen}
+        onOpenChange={setNewConversationOpen}
+        onCreate={handleCreateConversation}
+      />
+      <SystemPromptSettings open={settingsOpen} onOpenChange={setSettingsOpen} />
     </div>
   );
 };
