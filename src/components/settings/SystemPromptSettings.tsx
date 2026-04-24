@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "@/hooks/use-toast";
 import {
   archiveSystemPromptTemplate,
+  clearGlobalSystemPromptTemplate,
   createSystemPromptTemplate,
   loadSystemPromptTemplates,
   setGlobalSystemPromptTemplate,
@@ -79,6 +80,18 @@ export default function SystemPromptSettings({ open, onOpenChange }: SystemPromp
     }
   };
 
+  const clearGlobal = async () => {
+    try {
+      await clearGlobalSystemPromptTemplate();
+      if (editing) setEditing({ ...editing, isGlobal: false });
+      await refresh();
+      toast({ title: "已取消全局提示词" });
+    } catch (error) {
+      console.error(error);
+      toast({ title: "取消失败", variant: "destructive" });
+    }
+  };
+
   const archive = async (id: string) => {
     try {
       await archiveSystemPromptTemplate(id);
@@ -146,6 +159,11 @@ export default function SystemPromptSettings({ open, onOpenChange }: SystemPromp
                 {editing && !editing.isGlobal && (
                   <Button variant="outline" onClick={() => makeGlobal(editing.id)}>
                     <Star className="w-4 h-4" /> 设为全局
+                  </Button>
+                )}
+                {editing?.isGlobal && (
+                  <Button variant="outline" onClick={clearGlobal}>
+                    <Star className="w-4 h-4" /> 取消全局
                   </Button>
                 )}
                 {editing && (
