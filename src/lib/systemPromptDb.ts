@@ -52,6 +52,31 @@ export async function getGlobalSystemPromptTemplate(): Promise<SystemPromptTempl
   return data ? mapTemplate(data) : null;
 }
 
+export async function getConversationSystemPrompt(conversationId: string): Promise<string | null> {
+  const { data: conversation, error: conversationError } = await (supabase as any)
+    .from("conversations")
+    .select("system_prompt_template_id")
+    .eq("id", conversationId)
+    .maybeSingle();
+
+  if (conversationError) throw conversationError;
+
+  const templateId = conversation?.system_prompt_template_id;
+  let request = (supabase as any)
+    .from("system_prompt_templates")
+    .select("content")
+    .eq("is_active", true);
+
+  request = templateId ? request.eq("id", templateId) : request.eq("is_global", true);
+  const { data, error } = await request.maybeSingle();
+
+  if (error) throw error;
+  if (data?.content) return data.content;
+
+  const global = await getGlobalSystemPromptTemplate();
+  return global?.content ?? null;
+}
+
 export async function createSystemPromptTemplate(input: Pick<SystemPromptTemplate, "title" | "description" | "content">) {
   const { error } = await (supabase as any).from("system_prompt_templates").insert({
     title: input.title,
