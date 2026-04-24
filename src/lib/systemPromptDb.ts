@@ -111,6 +111,14 @@ export async function setGlobalSystemPromptTemplate(id: string) {
   if (error) throw error;
 }
 
+export async function clearGlobalSystemPromptTemplate() {
+  const { error } = await (supabase as any)
+    .from("system_prompt_templates")
+    .update({ is_global: false })
+    .eq("is_global", true);
+  if (error) throw error;
+}
+
 export async function archiveSystemPromptTemplate(id: string) {
   const { error } = await (supabase as any)
     .from("system_prompt_templates")
