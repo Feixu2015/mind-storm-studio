@@ -92,8 +92,8 @@ const Index = () => {
     setSidebarTab("tree");
   };
 
-  const handleCreateConversation = useCallback(async (systemPromptTemplateId?: string | null) => {
-    await createNewConversation(systemPromptTemplateId);
+  const handleCreateConversation = useCallback(async (systemPromptTemplateId?: string | null, initialPrompt?: string) => {
+    await createNewConversation(systemPromptTemplateId, initialPrompt);
     setSidebarTab("tree");
   }, [createNewConversation]);
 
