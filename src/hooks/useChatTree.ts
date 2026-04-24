@@ -42,7 +42,7 @@ export function useChatTree() {
     }
   }, []);
 
-  const createNewConversation = useCallback(async (systemPromptTemplateId?: string | null) => {
+  const createNewConversation = useCallback(async (systemPromptTemplateId?: string | null, initialPrompt?: string) => {
     try {
       const { conversationId, rootNodeId } = await db.createConversation("新对话", systemPromptTemplateId);
       const newConv: ConversationSummary = {
@@ -67,6 +67,16 @@ export function useChatTree() {
         activeNodeId: rootNodeId,
       });
       setActiveConversationId(conversationId);
+
+      if (initialPrompt?.trim()) {
+        setTimeout(() => {
+          sendMessage(initialPrompt.trim(), {
+            conversationId,
+            nodeId: rootNodeId,
+            node: rootNode,
+          });
+        }, 0);
+      }
     } catch (e) {
       console.error("Failed to create conversation:", e);
       toast({ title: "创建失败", variant: "destructive" });
@@ -209,12 +219,13 @@ export function useChatTree() {
   );
 
   const sendMessage = useCallback(
-    async (content: string) => {
-      if (isLoading || !tree || !activeConversationId) return;
+    async (content: string, target?: { conversationId: string; nodeId: string; node: ConversationNode }) => {
+      const targetConversationId = target?.conversationId ?? activeConversationId;
+      const currentNodeId = target?.nodeId ?? tree?.activeNodeId;
+      const currentNode = target?.node ?? (currentNodeId && tree ? tree.nodes[currentNodeId] : null);
+      if (isLoading || !currentNode || !currentNodeId || !targetConversationId) return;
 
       const userMsg: Message = { id: generateId(), role: "user", content, timestamp: new Date() };
-      const currentNodeId = tree.activeNodeId;
-      const currentNode = tree.nodes[currentNodeId];
       const isFirstMessage = currentNode.messages.length === 0;
       const newTitle = isFirstMessage ? summarizeTitle(content) : currentNode.title;
 
@@ -239,9 +250,9 @@ export function useChatTree() {
 
       if (isFirstMessage) {
         db.updateNodeTitle(currentNodeId, newTitle).catch(console.error);
-        db.updateConversationTitle(activeConversationId, newTitle).catch(console.error);
+        db.updateConversationTitle(targetConversationId, newTitle).catch(console.error);
         setConversations((prev) =>
-          prev.map((c) => (c.id === activeConversationId ? { ...c, title: newTitle } : c))
+          prev.map((c) => (c.id === targetConversationId ? { ...c, title: newTitle } : c))
         );
       }
 
@@ -249,7 +260,7 @@ export function useChatTree() {
 
       const messagesToSend: Array<{ role: string; content: string }> = [];
 
-      const systemPrompt = await getConversationSystemPrompt(activeConversationId).catch((error) => {
+      const systemPrompt = await getConversationSystemPrompt(targetConversationId).catch((error) => {
         console.error("Failed to load system prompt:", error);
         return null;
       });
@@ -377,9 +388,9 @@ export function useChatTree() {
         db.saveMessage(currentNodeId, assistantMsg, sortOrder + 1).catch(console.error);
 
         // Auto-extract knowledge topics in background
-        if (activeConversationId) {
+        if (targetConversationId) {
           const allMsgsForTopics = [...newMessages, userMsg, { role: "assistant", content: assistantContent }];
-          extractTopics(activeConversationId, allMsgsForTopics).catch(console.error);
+          extractTopics(targetConversationId, allMsgsForTopics).catch(console.error);
         }
       } catch (e: any) {
         if (e.name !== "AbortError") {
