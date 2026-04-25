@@ -143,10 +143,18 @@ export default function ReviewPanel({ onSelectConversation }: ReviewPanelProps) 
         </div>
         <div className="flex-1 overflow-auto">
           {filtered.map(r => (
-            <button
+            <div
               key={r.id}
+              role="button"
+              tabIndex={0}
               onClick={() => setActiveId(r.id)}
-              className={`w-full text-left px-3 py-2 border-b border-border/50 hover:bg-secondary transition-colors group ${
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setActiveId(r.id);
+                }
+              }}
+              className={`w-full text-left px-3 py-2 border-b border-border/50 hover:bg-secondary transition-colors group cursor-pointer ${
                 activeId === r.id ? "bg-secondary" : ""
               }`}
             >
@@ -154,6 +162,7 @@ export default function ReviewPanel({ onSelectConversation }: ReviewPanelProps) 
                 <Microscope className="w-3.5 h-3.5 text-primary shrink-0" />
                 <span className="text-xs truncate flex-1">{r.title}</span>
                 <button
+                  type="button"
                   onClick={(e) => { e.stopPropagation(); handleDelete(r.id); }}
                   className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-destructive"
                 >
@@ -163,7 +172,7 @@ export default function ReviewPanel({ onSelectConversation }: ReviewPanelProps) 
               <div className="text-[10px] text-muted-foreground ml-5 mt-0.5">
                 {new Date(r.updated_at).toLocaleString("zh-CN")}
               </div>
-            </button>
+            </div>
           ))}
           {filtered.length === 0 && (
             <div className="text-center text-xs text-muted-foreground py-8 px-4">
