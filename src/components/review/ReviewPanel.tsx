@@ -5,6 +5,7 @@ import {
   Search, Eye, Boxes, GitCommit, Atom, Grid3x3, LayoutGrid, Layers, Sparkles,
 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import { supabase } from "@/integrations/supabase/client";
 import {
   Review, ReviewSource, ReviewDimension, ReviewDimensionPreset,
   loadReviews, createReview, updateReview, deleteReview,
