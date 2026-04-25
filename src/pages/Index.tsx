@@ -218,6 +218,17 @@ const Index = () => {
               思考
             </button>
             <button
+              onClick={() => setAppMode("review")}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                appMode === "review"
+                  ? "bg-background text-primary shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Microscope className="w-3.5 h-3.5" />
+              审视
+            </button>
+            <button
               onClick={() => setAppMode("action")}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
                 appMode === "action"
