@@ -347,14 +347,12 @@ function SourceChip({
 }) {
   const [title, setTitle] = useState<string>("");
   useEffect(() => {
-    import("@/integrations/supabase/client").then(({ supabase }) => {
-      (supabase as any)
-        .from("conversations")
-        .select("title")
-        .eq("id", source.conversation_id)
-        .maybeSingle()
-        .then(({ data }: any) => setTitle(data?.title || "未命名对话"));
-    });
+    (supabase as any)
+      .from("conversations")
+      .select("title")
+      .eq("id", source.conversation_id)
+      .maybeSingle()
+      .then(({ data }: any) => setTitle(data?.title || "未命名对话"));
   }, [source.conversation_id]);
 
   return (
