@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut, Settings } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut, Settings, Microscope } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
 import ConversationList from "@/components/chat/ConversationList";
 import TreeView from "@/components/chat/TreeView";
@@ -9,12 +9,13 @@ import ChatPanel from "@/components/chat/ChatPanel";
 import TrashPanel from "@/components/chat/TrashPanel";
 import KnowledgeGraphPanel from "@/components/knowledge/KnowledgeGraphPanel";
 import ActionPanel from "@/components/action/ActionPanel";
+import ReviewPanel from "@/components/review/ReviewPanel";
 import NewConversationDialog from "@/components/chat/NewConversationDialog";
 import SystemPromptSettings from "@/components/settings/SystemPromptSettings";
 import { linkBlueprintConversation } from "@/lib/blueprintDb";
 import { useAuth } from "@/contexts/AuthContext";
 
-type AppMode = "think" | "action";
+type AppMode = "think" | "review" | "action";
 
 const Index = () => {
   const [searchParams] = useSearchParams();
@@ -217,6 +218,17 @@ const Index = () => {
               思考
             </button>
             <button
+              onClick={() => setAppMode("review")}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                appMode === "review"
+                  ? "bg-background text-primary shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Microscope className="w-3.5 h-3.5" />
+              审视
+            </button>
+            <button
               onClick={() => setAppMode("action")}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors ${
                 appMode === "action"
@@ -307,6 +319,8 @@ const Index = () => {
                 </button>
               </div>
             )
+          ) : appMode === "review" ? (
+            <ReviewPanel onSelectConversation={handleNavigateToSourceConversation} />
           ) : (
             <ActionPanel
               conversations={conversations}

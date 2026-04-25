@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.blueprint]
 verify_jwt = false
+
+[functions.review-generate]
+verify_jwt = false
