@@ -346,8 +346,6 @@ function SourceChip({
 }) {
   const [title, setTitle] = useState<string>("");
   useEffect(() => {
-    const sb: any = (window as any).supabase;
-    // fallback: fetch via supabase client import
     import("@/integrations/supabase/client").then(({ supabase }) => {
       (supabase as any)
         .from("conversations")
