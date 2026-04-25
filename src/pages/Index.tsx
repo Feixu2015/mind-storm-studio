@@ -319,6 +319,8 @@ const Index = () => {
                 </button>
               </div>
             )
+          ) : appMode === "review" ? (
+            <ReviewPanel onSelectConversation={handleNavigateToSourceConversation} />
           ) : (
             <ActionPanel
               conversations={conversations}
