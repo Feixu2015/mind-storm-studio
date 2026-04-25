@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut, Settings } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut, Settings, Microscope } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
 import ConversationList from "@/components/chat/ConversationList";
 import TreeView from "@/components/chat/TreeView";
@@ -9,12 +9,13 @@ import ChatPanel from "@/components/chat/ChatPanel";
 import TrashPanel from "@/components/chat/TrashPanel";
 import KnowledgeGraphPanel from "@/components/knowledge/KnowledgeGraphPanel";
 import ActionPanel from "@/components/action/ActionPanel";
+import ReviewPanel from "@/components/review/ReviewPanel";
 import NewConversationDialog from "@/components/chat/NewConversationDialog";
 import SystemPromptSettings from "@/components/settings/SystemPromptSettings";
 import { linkBlueprintConversation } from "@/lib/blueprintDb";
 import { useAuth } from "@/contexts/AuthContext";
 
-type AppMode = "think" | "action";
+type AppMode = "think" | "review" | "action";
 
 const Index = () => {
   const [searchParams] = useSearchParams();
