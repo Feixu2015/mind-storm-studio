@@ -430,6 +430,163 @@ export type Database = {
           },
         ]
       }
+      review_dimension_presets: {
+        Row: {
+          created_at: string
+          description: string
+          icon: string
+          id: string
+          is_builtin: boolean
+          preset_key: string
+          prompt_template: string
+          sort_order: number
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string
+          icon?: string
+          id?: string
+          is_builtin?: boolean
+          preset_key: string
+          prompt_template?: string
+          sort_order?: number
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          icon?: string
+          id?: string
+          is_builtin?: boolean
+          preset_key?: string
+          prompt_template?: string
+          sort_order?: number
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      review_dimensions: {
+        Row: {
+          created_at: string
+          description: string
+          generated_html: string
+          id: string
+          preset_key: string | null
+          prompt: string
+          review_id: string
+          sort_order: number
+          status: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string
+          generated_html?: string
+          id?: string
+          preset_key?: string | null
+          prompt?: string
+          review_id: string
+          sort_order?: number
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          generated_html?: string
+          id?: string
+          preset_key?: string | null
+          prompt?: string
+          review_id?: string
+          sort_order?: number
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "review_dimensions_review_id_fkey"
+            columns: ["review_id"]
+            isOneToOne: false
+            referencedRelation: "reviews"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      review_sources: {
+        Row: {
+          conversation_id: string
+          created_at: string
+          excerpt: string
+          id: string
+          node_id: string | null
+          review_id: string
+        }
+        Insert: {
+          conversation_id: string
+          created_at?: string
+          excerpt?: string
+          id?: string
+          node_id?: string | null
+          review_id: string
+        }
+        Update: {
+          conversation_id?: string
+          created_at?: string
+          excerpt?: string
+          id?: string
+          node_id?: string | null
+          review_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "review_sources_review_id_fkey"
+            columns: ["review_id"]
+            isOneToOne: false
+            referencedRelation: "reviews"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      reviews: {
+        Row: {
+          created_at: string
+          deleted_at: string | null
+          id: string
+          notes: string
+          status: string
+          target_question: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          notes?: string
+          status?: string
+          target_question?: string
+          title?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          notes?: string
+          status?: string
+          target_question?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       system_prompt_templates: {
         Row: {
           content: string
