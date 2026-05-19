@@ -837,17 +837,42 @@ export default function ChatPanel({
           )}
           {/* =================================================== */}
           
+          {/* 多维观察者按钮 - 仅在根节点显示 */}
+          {!node.parentId && conversationId && (
+            <button
+              onClick={() => setShowBack((v) => !v)}
+              className={`p-1.5 rounded-lg transition-colors ${showBack ? "bg-primary/15 text-primary" : "hover:bg-secondary text-muted-foreground hover:text-foreground"}`}
+              title={showBack ? "返回对话" : "查看多维洞察（话题的另一面）"}
+            >
+              <HexagonIcon className="w-4 h-4" />
+            </button>
+          )}
+
           {/* 下载按钮 - 移到最右侧 */}
           {node.messages.length > 0 && (
             <button
               onClick={handleDownload}
-              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors ml-auto"
+              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
               title="下载为 Markdown"
             >
               <Download className="w-4 h-4" />
             </button>
           )}
         </div>
+
+        {showBack && conversationId ? (
+          <div className="flex-1 min-h-0">
+            <ConversationBackPanel
+              conversationId={conversationId}
+              onSelectConversation={(id) => {
+                setShowBack(false);
+                onNavigateConversation?.(id);
+              }}
+            />
+          </div>
+        ) : (
+        <>
+
 
         {/* Messages */}
         <div key={nodeKey} ref={scrollRef} className="flex-1 overflow-y-auto">
@@ -996,7 +1021,10 @@ export default function ChatPanel({
 
         {/* Input */}
         <ChatInput onSend={onSend} onStop={onStop} isLoading={isLoading} />
+        </>
+        )}
       </div>
     </div>
   );
 }
+
