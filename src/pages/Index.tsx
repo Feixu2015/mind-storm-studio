@@ -292,6 +292,7 @@ const Index = () => {
               <ChatPanel
                 node={activeNode}
                 tree={tree}
+                conversationId={activeConversationId ?? undefined}
                 isLoading={isLoading}
                 setIsLoading={setIsLoading}
                 setTree={setTree}
@@ -301,6 +302,7 @@ const Index = () => {
                 onNavigateParent={handleNavigateParent}
                 onUpdateNode={updateNode}
                 onSelectNode={setActiveNode}
+                onNavigateConversation={handleNavigateToSourceConversation}
               />
             ) : (
               <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
