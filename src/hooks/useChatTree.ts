@@ -259,6 +259,12 @@ export function useChatTree() {
         setConversations((prev) =>
           prev.map((c) => (c.id === targetConversationId ? { ...c, title: newTitle } : c))
         );
+        // 仅根节点首条消息时触发"多维观察者"后台分析
+        if (!currentNode.parentId) {
+          import("@/lib/insightsDb")
+            .then((m) => m.triggerInsight(targetConversationId))
+            .catch((e) => console.error("triggerInsight failed", e));
+        }
       }
 
       setIsLoading(true);
