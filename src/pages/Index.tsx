@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut, Settings, Microscope } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, GitBranch, Trash2, Globe, Brain, Zap, LogOut, Settings, Microscope, Hexagon } from "lucide-react";
 import { useChatTree } from "@/hooks/useChatTree";
 import ConversationList from "@/components/chat/ConversationList";
 import TreeView from "@/components/chat/TreeView";
@@ -12,6 +12,7 @@ import ActionPanel from "@/components/action/ActionPanel";
 import ReviewPanel from "@/components/review/ReviewPanel";
 import NewConversationDialog from "@/components/chat/NewConversationDialog";
 import SystemPromptSettings from "@/components/settings/SystemPromptSettings";
+import HexagonDimensionSettings from "@/components/settings/HexagonDimensionSettings";
 import { linkBlueprintConversation } from "@/lib/blueprintDb";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -46,6 +47,7 @@ const Index = () => {
   const [sidebarTab, setSidebarTab] = useState<"conversations" | "tree" | "trash">("conversations");
   const [graphOpen, setGraphOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hexSettingsOpen, setHexSettingsOpen] = useState(false);
   const [newConversationOpen, setNewConversationOpen] = useState(false);
   const [appMode, setAppMode] = useState<AppMode>("think");
   const { logout } = useAuth();
@@ -244,6 +246,14 @@ const Index = () => {
           <div className="flex-1" />
 
           <button
+            onClick={() => setHexSettingsOpen(true)}
+            className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5"
+            title="意图六边形维度"
+          >
+            <Hexagon className="w-4 h-4" />
+          </button>
+
+          <button
             onClick={() => setSettingsOpen(true)}
             className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5"
             title="设置"
@@ -292,6 +302,7 @@ const Index = () => {
               <ChatPanel
                 node={activeNode}
                 tree={tree}
+                conversationId={activeConversationId ?? undefined}
                 isLoading={isLoading}
                 setIsLoading={setIsLoading}
                 setTree={setTree}
@@ -301,6 +312,7 @@ const Index = () => {
                 onNavigateParent={handleNavigateParent}
                 onUpdateNode={updateNode}
                 onSelectNode={setActiveNode}
+                onNavigateConversation={handleNavigateToSourceConversation}
               />
             ) : (
               <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
@@ -343,6 +355,7 @@ const Index = () => {
         onCreate={handleCreateConversation}
       />
       <SystemPromptSettings open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <HexagonDimensionSettings open={hexSettingsOpen} onOpenChange={setHexSettingsOpen} />
     </div>
   );
 };

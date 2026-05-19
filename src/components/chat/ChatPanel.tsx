@@ -1,9 +1,10 @@
 import { useEffect, useRef, useCallback, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { GitBranch, ArrowLeft, Download, Search, ChevronUp, ChevronDown, Edit3, Minimize2, Loader2, Archive } from "lucide-react";
+import { GitBranch, ArrowLeft, Download, Search, ChevronUp, ChevronDown, Edit3, Minimize2, Loader2, Archive, Hexagon as HexagonIcon } from "lucide-react";
 import { ConversationNode, ChatTree, Message, generateId } from "@/types/chat";
 import ChatMessage from "./ChatMessage";
 import ChatInput from "./ChatInput";
+import ConversationBackPanel from "./ConversationBackPanel";
 import * as db from "@/lib/chatDb";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 interface ChatPanelProps {
   node: ConversationNode;
   tree: ChatTree;
+  conversationId?: string;
   isLoading: boolean;
   setIsLoading: (loading: boolean) => void;
   setTree: (updater: (prev: ChatTree | null) => ChatTree | null) => void;
@@ -18,8 +20,9 @@ interface ChatPanelProps {
   onStop: () => void;
   onBranch: (messageIndex: number) => void;
   onNavigateParent: () => void;
-  onUpdateNode?: (nodeId: string, updates: Partial<ConversationNode>) => void; // 添加更新节点的回调
-  onSelectNode?: (nodeId: string) => void; // 添加选择节点的回调
+  onUpdateNode?: (nodeId: string, updates: Partial<ConversationNode>) => void;
+  onSelectNode?: (nodeId: string) => void;
+  onNavigateConversation?: (conversationId: string) => void;
 }
 
 function nodeToMarkdown(node: ConversationNode, tree: ChatTree): string {
@@ -60,6 +63,7 @@ function nodeToMarkdown(node: ConversationNode, tree: ChatTree): string {
 export default function ChatPanel({
   node,
   tree,
+  conversationId,
   isLoading,
   setIsLoading,
   setTree,
@@ -69,8 +73,10 @@ export default function ChatPanel({
   onNavigateParent,
   onUpdateNode,
   onSelectNode,
+  onNavigateConversation,
 }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [showBack, setShowBack] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [searchResults, setSearchResults] = useState<number[]>([]);
   const [currentSearchIndex, setCurrentSearchIndex] = useState(0);
@@ -831,17 +837,42 @@ export default function ChatPanel({
           )}
           {/* =================================================== */}
           
+          {/* 多维观察者按钮 - 仅在根节点显示 */}
+          {!node.parentId && conversationId && (
+            <button
+              onClick={() => setShowBack((v) => !v)}
+              className={`p-1.5 rounded-lg transition-colors ${showBack ? "bg-primary/15 text-primary" : "hover:bg-secondary text-muted-foreground hover:text-foreground"}`}
+              title={showBack ? "返回对话" : "查看多维洞察（话题的另一面）"}
+            >
+              <HexagonIcon className="w-4 h-4" />
+            </button>
+          )}
+
           {/* 下载按钮 - 移到最右侧 */}
           {node.messages.length > 0 && (
             <button
               onClick={handleDownload}
-              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors ml-auto"
+              className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors"
               title="下载为 Markdown"
             >
               <Download className="w-4 h-4" />
             </button>
           )}
         </div>
+
+        {showBack && conversationId ? (
+          <div className="flex-1 min-h-0">
+            <ConversationBackPanel
+              conversationId={conversationId}
+              onSelectConversation={(id) => {
+                setShowBack(false);
+                onNavigateConversation?.(id);
+              }}
+            />
+          </div>
+        ) : (
+        <>
+
 
         {/* Messages */}
         <div key={nodeKey} ref={scrollRef} className="flex-1 overflow-y-auto">
@@ -990,7 +1021,10 @@ export default function ChatPanel({
 
         {/* Input */}
         <ChatInput onSend={onSend} onStop={onStop} isLoading={isLoading} />
+        </>
+        )}
       </div>
     </div>
   );
 }
+
