@@ -210,6 +210,45 @@ export type Database = {
         }
         Relationships: []
       }
+      conversation_insights: {
+        Row: {
+          conversation_id: string
+          created_at: string
+          error: string
+          hexagon: Json
+          id: string
+          recommendation: Json
+          related: Json
+          status: string
+          summary: string
+          updated_at: string
+        }
+        Insert: {
+          conversation_id: string
+          created_at?: string
+          error?: string
+          hexagon?: Json
+          id?: string
+          recommendation?: Json
+          related?: Json
+          status?: string
+          summary?: string
+          updated_at?: string
+        }
+        Update: {
+          conversation_id?: string
+          created_at?: string
+          error?: string
+          hexagon?: Json
+          id?: string
+          recommendation?: Json
+          related?: Json
+          status?: string
+          summary?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       conversation_nodes: {
         Row: {
           compressed_context: string | null
@@ -334,6 +373,30 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      hexagon_dimension_config: {
+        Row: {
+          created_at: string
+          dimensions: Json
+          id: string
+          is_singleton: boolean
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          dimensions?: Json
+          id?: string
+          is_singleton?: boolean
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          dimensions?: Json
+          id?: string
+          is_singleton?: boolean
+          updated_at?: string
+        }
+        Relationships: []
       }
       knowledge_topics: {
         Row: {
