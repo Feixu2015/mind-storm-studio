@@ -1,9 +1,10 @@
 import { useEffect, useRef, useCallback, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { GitBranch, ArrowLeft, Download, Search, ChevronUp, ChevronDown, Edit3, Minimize2, Loader2, Archive } from "lucide-react";
+import { GitBranch, ArrowLeft, Download, Search, ChevronUp, ChevronDown, Edit3, Minimize2, Loader2, Archive, Hexagon as HexagonIcon } from "lucide-react";
 import { ConversationNode, ChatTree, Message, generateId } from "@/types/chat";
 import ChatMessage from "./ChatMessage";
 import ChatInput from "./ChatInput";
+import ConversationBackPanel from "./ConversationBackPanel";
 import * as db from "@/lib/chatDb";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 interface ChatPanelProps {
   node: ConversationNode;
   tree: ChatTree;
+  conversationId?: string;
   isLoading: boolean;
   setIsLoading: (loading: boolean) => void;
   setTree: (updater: (prev: ChatTree | null) => ChatTree | null) => void;
@@ -18,8 +20,9 @@ interface ChatPanelProps {
   onStop: () => void;
   onBranch: (messageIndex: number) => void;
   onNavigateParent: () => void;
-  onUpdateNode?: (nodeId: string, updates: Partial<ConversationNode>) => void; // 添加更新节点的回调
-  onSelectNode?: (nodeId: string) => void; // 添加选择节点的回调
+  onUpdateNode?: (nodeId: string, updates: Partial<ConversationNode>) => void;
+  onSelectNode?: (nodeId: string) => void;
+  onNavigateConversation?: (conversationId: string) => void;
 }
 
 function nodeToMarkdown(node: ConversationNode, tree: ChatTree): string {
@@ -60,6 +63,7 @@ function nodeToMarkdown(node: ConversationNode, tree: ChatTree): string {
 export default function ChatPanel({
   node,
   tree,
+  conversationId,
   isLoading,
   setIsLoading,
   setTree,
@@ -69,8 +73,10 @@ export default function ChatPanel({
   onNavigateParent,
   onUpdateNode,
   onSelectNode,
+  onNavigateConversation,
 }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [showBack, setShowBack] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [searchResults, setSearchResults] = useState<number[]>([]);
   const [currentSearchIndex, setCurrentSearchIndex] = useState(0);
