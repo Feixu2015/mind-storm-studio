@@ -183,21 +183,31 @@ export default function ConversationBackPanel({ conversationId, onSelectConversa
   }
 
   if (!insight || insight.status === "pending" || insight.status === "running") {
+    const stale = isStale(insight) || pollCount >= MAX_POLLS;
     return (
-      <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
-        <Loader2 className="w-6 h-6 animate-spin text-primary" />
-        <p className="text-sm">后台正在生成多维洞察…</p>
-        <p className="text-xs">通常需要 10~30 秒</p>
+      <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3 p-6 text-center">
+        {!stale && <Loader2 className="w-6 h-6 animate-spin text-primary" />}
+        <p className="text-sm">
+          {!insight
+            ? "尚未生成，正在自动触发…"
+            : stale
+            ? "后台任务似乎超时未返回结果"
+            : "后台正在生成多维洞察…"}
+        </p>
+        <p className="text-xs">
+          {stale ? "可能是模型超时或网络异常，请重试" : "通常需要 10~30 秒"}
+        </p>
         <button
           onClick={regenerate}
           disabled={regenerating}
-          className="mt-2 px-3 py-1.5 rounded-md border border-border text-xs hover:bg-secondary"
+          className="mt-2 px-3 py-1.5 rounded-md border border-border text-xs hover:bg-secondary disabled:opacity-50"
         >
-          {regenerating ? "请求中…" : "立即触发"}
+          {regenerating ? "请求中…" : stale ? "重新生成" : "立即触发"}
         </button>
       </div>
     );
   }
+
 
   if (insight.status === "error") {
     return (
