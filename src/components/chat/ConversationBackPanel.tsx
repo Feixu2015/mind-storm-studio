@@ -90,49 +90,82 @@ export default function ConversationBackPanel({ conversationId, onSelectConversa
   const [insight, setInsight] = useState<ConversationInsight | null>(null);
   const [loading, setLoading] = useState(true);
   const [regenerating, setRegenerating] = useState(false);
+  const [pollCount, setPollCount] = useState(0);
   const { toast } = useToast();
 
-  const load = async () => {
-    try {
-      const data = await loadInsight(conversationId);
-      setInsight(data);
-    } catch (e: any) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const STALE_MS = 90_000;
+  const MAX_POLLS = 30; // ~90s
 
-  useEffect(() => {
-    setLoading(true);
-    setInsight(null);
-    load();
-    // Poll while pending/running
-    const t = setInterval(async () => {
-      const data = await loadInsight(conversationId).catch(() => null);
-      if (data) {
-        setInsight(data);
-        if (data.status === "ready" || data.status === "error") {
-          clearInterval(t);
-        }
-      }
-    }, 3000);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId]);
+  const isStale = (data: ConversationInsight | null) => {
+    if (!data) return false;
+    if (data.status !== "pending" && data.status !== "running") return false;
+    const t = new Date(data.updated_at).getTime();
+    return Date.now() - t > STALE_MS;
+  };
 
   const regenerate = async () => {
     setRegenerating(true);
     try {
       await triggerInsight(conversationId);
-      await load();
-      toast({ title: "多维洞察已更新" });
+      setPollCount(0);
+      const data = await loadInsight(conversationId).catch(() => null);
+      setInsight(data);
+      toast({ title: "已重新触发多维洞察" });
     } catch (e: any) {
-      toast({ title: "生成失败", description: e?.message, variant: "destructive" });
+      toast({ title: "触发失败", description: e?.message || "请稍后重试", variant: "destructive" });
     } finally {
       setRegenerating(false);
     }
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: any = null;
+    setLoading(true);
+    setInsight(null);
+    setPollCount(0);
+
+    (async () => {
+      try {
+        const data = await loadInsight(conversationId);
+        if (cancelled) return;
+        setInsight(data);
+        // 自动触发：从未生成过
+        if (!data) {
+          triggerInsight(conversationId).catch((e) => {
+            console.error("auto triggerInsight failed", e);
+            if (!cancelled)
+              toast({
+                title: "自动触发失败",
+                description: e?.message || "请点击重试",
+                variant: "destructive",
+              });
+          });
+        }
+      } catch (e) {
+        console.error(e);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    const tick = async () => {
+      const data = await loadInsight(conversationId).catch(() => null);
+      if (cancelled) return;
+      if (data) setInsight(data);
+      setPollCount((c) => c + 1);
+      if (data && (data.status === "ready" || data.status === "error")) return;
+      timer = setTimeout(tick, 3000);
+    };
+    timer = setTimeout(tick, 3000);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId]);
+
 
   const actionLabel = useMemo(() => {
     const a = insight?.recommendation?.action;
