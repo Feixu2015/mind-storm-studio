@@ -123,14 +123,34 @@
 .chat-prose li {
   @apply mb-1;
 }
-.chat-prose code {
+.chat-prose :not(pre) > code {
   @apply bg-secondary px-1.5 py-0.5 rounded text-sm text-primary;
 }
 .chat-prose pre {
-  @apply bg-secondary p-3 rounded-lg my-2 overflow-x-auto;
+  @apply my-2 overflow-x-auto;
 }
 .chat-prose pre code {
   @apply bg-transparent p-0;
+}
+/* GFM tables */
+.chat-prose table {
+  @apply w-full my-3 text-sm border-collapse;
+}
+.chat-prose th, .chat-prose td {
+  @apply border border-border px-3 py-1.5 text-left;
+}
+.chat-prose th {
+  @apply bg-secondary font-semibold;
+}
+.chat-prose tr:nth-child(even) td {
+  @apply bg-secondary/30;
+}
+/* Task lists */
+.chat-prose input[type="checkbox"] {
+  @apply mr-1.5 accent-primary;
+}
+.chat-prose del {
+  @apply text-muted-foreground;
 }
 .chat-prose a {
   @apply text-primary underline;
