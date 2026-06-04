@@ -1,4 +1,6 @@
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import MarkdownCodeBlock from "./MarkdownCodeBlock";
 import { motion } from "framer-motion";
 import { User, Bot, GitBranch, Copy, Check, Trash2, AlertTriangle, Edit3, Send, X, ChevronRight } from "lucide-react";
 import { Message, ConversationNode } from "@/types/chat";
@@ -386,7 +388,12 @@ export default function ChatMessage({
             </div>
 
             <div className="chat-prose text-sm leading-relaxed">
-              <ReactMarkdown>{message.content || "▊"}</ReactMarkdown>
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{ code: MarkdownCodeBlock as any }}
+              >
+                {message.content || "▊"}
+              </ReactMarkdown>
             </div>
           </>
         )}
