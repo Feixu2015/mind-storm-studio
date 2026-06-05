@@ -8,7 +8,7 @@ const corsHeaders = {
 
 const AI_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const MODEL = "google/gemini-3.5-flash";
-const MAX_TOOL_ROUNDS = 4;
+const MAX_TOOL_ROUNDS = 10;
 
 // ---------- Tool: DuckDuckGo Web Search (free, no API key) ----------
 const tools = [
@@ -126,7 +126,20 @@ serve(async (req) => {
     const agentSystem = {
       role: "system",
       content:
-        "你是一个具备工具能力的智能助手（Agent 模式）。当用户问题涉及实时信息、最新动态、具体事实/数据/文档、或你不确定的内容时，主动调用 web_search 工具检索互联网获取依据。回答时引用关键信源（标注链接）。无需工具即可回答的问题，请直接回答，不要滥用搜索。",
+        [
+          "你是一个具备工具能力的智能助手（Agent 模式）。",
+          "【工具使用原则】",
+          "1. 默认优先使用你自身的知识直接回答，不要上来就调用工具。",
+          "2. 仅当满足以下任一条件时才调用 web_search：",
+          "   - 用户明确要求搜索 / 查最新 / 查资料；",
+          "   - 涉及实时信息（新闻、价格、版本号、赛事、天气、政策变动等）；",
+          "   - 涉及你知识截止日期之后或不确定的具体事实、数据、文档；",
+          "   - 需要可引用的信源支撑结论。",
+          "3. 闲聊、概念解释、推理、代码编写、基于上下文的分析等 —— 直接回答，禁止滥用搜索。",
+          `4. 单次对话最多可进行 ${MAX_TOOL_ROUNDS} 轮工具调用，请按需精炼使用，避免重复检索。`,
+          "【最终回复要求】",
+          "工具调用全部完成后，你必须结合：用户原始问题 + 已有上下文（含历史对话） + 所有工具返回结果，进行综合推理，给出结构化、有依据的最终回答。引用来源时标注链接。不要只是罗列搜索结果，要做信息整合与判断。",
+        ].join("\n"),
     };
     const messages: any[] = [agentSystem, ...inputMessages];
 
