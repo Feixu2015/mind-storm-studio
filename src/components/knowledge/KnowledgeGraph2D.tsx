@@ -190,7 +190,7 @@ function KnowledgeGraph2D({
       .on("mouseout", () => onTopicHoverRef.current?.(null));
 
     // 根据布局类型调整力导向参数
-    let chargeStrength = -300;
+    let chargeStrength = topics.length > 60 ? -90 : topics.length > 25 ? -180 : -300;
     let linkDistance = 80;
     let collisionRadius = (d: SimNode) => (d.isCenter ? 35 : Math.max(20, d.weight * 2.5));
     
@@ -215,7 +215,10 @@ function KnowledgeGraph2D({
       .force(
         "collision",
         d3.forceCollide<SimNode>().radius(collisionRadius)
-      );
+      )
+      // 把孤立节点拉回画布中心，避免被斥力推出视野
+      .force("x", d3.forceX<SimNode>(W / 2).strength(0.1))
+      .force("y", d3.forceY<SimNode>(H / 2).strength(0.1));
 
     // 为放射状布局添加径向约束力
     if (layout === "radial") {
@@ -242,6 +245,10 @@ function KnowledgeGraph2D({
       .alphaDecay(0.02)
       .on("tick", () => {
         if (currentId !== renderIdRef.current) return;
+        nodes.forEach((d) => {
+          d.x = Math.max(20, Math.min(W - 20, d.x!));
+          d.y = Math.max(20, Math.min(H - 20, d.y!));
+        });
         linkEls
           .attr("x1", (d: any) => d.source.x)
           .attr("y1", (d: any) => d.source.y)
@@ -274,6 +281,8 @@ function KnowledgeGraph2D({
   }, [topics, links, layout, centerTopicId]);
 
   // Initial render and re-render on props change
+  const renderRef = useRef(render);
+  renderRef.current = render;
   useEffect(() => {
     render();
   }, [render]);
@@ -282,8 +291,13 @@ function KnowledgeGraph2D({
   useEffect(() => {
     if (!containerRef.current) return;
     
+    let lastW = 0, lastH = 0;
     const resizeObserver = new ResizeObserver(() => {
-      render();
+      const el = containerRef.current;
+      if (!el) return;
+      if (Math.abs(el.clientWidth - lastW) < 2 && Math.abs(el.clientHeight - lastH) < 2) return;
+      lastW = el.clientWidth; lastH = el.clientHeight;
+      renderRef.current();
     });
     
     resizeObserver.observe(containerRef.current);

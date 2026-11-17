@@ -93,7 +93,7 @@ export default function KnowledgeGraphPanel({
         const defaultStart = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
         const defaultEnd = new Date(now).toISOString();
         
-        const data = await loadKnowledgeGraphByTime(defaultStart, defaultEnd);
+        const data = await loadKnowledgeGraphByTime();
         
         if (!isMountedRef.current) return;
         
@@ -116,6 +116,7 @@ export default function KnowledgeGraphPanel({
           console.log('Calculated time bounds:', { min: minTime, max: maxTime });
           setFullTimeBounds({ min: minTime, max: maxTime });
           setTimeBounds({ min: minTime, max: maxTime });
+          setUserSelectedTimeRange([minTime, maxTime]);
           
           if (!hasLoadedInitialData) {
             if (!centerTopicId) {
@@ -260,12 +261,7 @@ export default function KnowledgeGraphPanel({
         newRange = [weekStart.getTime(), now];
         break;
       case 'month':
-        // 如果是"本月"且我们已经有全量数据，直接使用全量数据范围
-        if (fullTopics.length > 0) {
-          newRange = [fullTimeBounds.min, fullTimeBounds.max];
-        } else {
-          newRange = [now - 30 * 24 * 60 * 60 * 1000, now];
-        }
+        newRange = [now - 30 * 24 * 60 * 60 * 1000, now];
         break;
       case 'all':
       default:
@@ -302,6 +298,8 @@ export default function KnowledgeGraphPanel({
         return Math.abs(currentRange[0] - (now - 7 * 24 * 60 * 60 * 1000)) < tolerance && 
                Math.abs(currentRange[1] - now) < tolerance;
       case 'month':
+        return Math.abs(currentRange[0] - (now - 30 * 24 * 60 * 60 * 1000)) < tolerance &&
+               Math.abs(currentRange[1] - now) < tolerance;
       case 'all':
         // 对于"本月"和"全部"，检查是否等于全量数据范围
         if (fullTopics.length > 0) {
