@@ -1,0 +1,47 @@
+# License
+
+Copyright (c) 2026 Feixu
+
+**All rights reserved.**
+
+This project and its associated documentation, source code, prompts, and
+generated assets (collectively, the "Work") are the proprietary property of
+the copyright holder named above.
+
+No part of the Work may be copied, reproduced, republished, uploaded, posted,
+publicly displayed, encoded, translated, distributed, sold, licensed, or
+otherwise exploited for commercial purposes or in any other manner whatsoever
+without the prior written permission of the copyright holder, except for the
+following:
+
+1. You may download and use one copy of the Work privately for non-commercial,
+   personal evaluation purposes.
+2. You may run the Work as deployed by the copyright holder, without
+   modification, for your own personal use.
+3. You may quote brief portions of the Work for the sole purpose of review,
+   commentary, or citation, provided that the source is clearly identified.
+
+Any request for permission to use the Work beyond the scope described above
+should be directed to the copyright holder.
+
+## Third-party components
+
+The Work makes use of third-party open-source libraries (for example React,
+Vite, Tailwind CSS, D3.js, Three.js, shadcn/ui, Supabase client libraries, and
+Lucide icons). Those components remain the property of their respective
+owners and are governed by their own licenses, which are not modified or
+restricted by this license. Nothing in this license grants any right to those
+third-party components.
+
+## No warranty
+
+The Work is provided "as is", without warranty of any kind, express or
+implied, including but not limited to the warranties of merchantability,
+fitness for a particular purpose and noninfringement. In no event shall the
+copyright holder be liable for any claim, damages or other liability, whether
+in an action of contract, tort or otherwise, arising from, out of or in
+connection with the Work or the use of the Work.
+
+## Contact
+
+Feixu — mailofgod@126.com

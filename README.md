@@ -314,4 +314,10 @@ supabase db push
 
 ## 许可证
 
-Private - All rights reserved
+**All Rights Reserved** — 版权所有，保留所有权利。
+
+完整条款见仓库根目录的 [LICENSE](./LICENSE) 文件。
+
+- 版权持有人：Feixu（mailofgod@126.com）
+- 未经书面许可，不得复制、修改、分发或用于商业用途
+- 项目所依赖的第三方开源库仍各自遵循其原有许可证
