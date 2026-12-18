@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { AI_MODEL } from "../_shared/model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -145,7 +146,7 @@ ${candidates.length ? candidates.map((c) => `- [${c.id}] ${c.title}`).join("\n")
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "google/gemini-3.8-flash",
+        model: AI_MODEL,
         messages: [
           { role: "system", content: sys },
           { role: "user", content: userPrompt },

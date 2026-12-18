@@ -95,7 +95,7 @@
 
 ### AI 模型
 
-所有 Edge Function 统一使用 **`google/gemini-3.8-flash`**：
+所有 Edge Function 统一使用 **`google/gemini-4-hydrogen`**（唯一配置来源：`supabase/functions/_shared/model.ts`，可通过环境变量 `AI_MODEL` 覆盖）：
 
 | Function | 用途 |
 |----------|------|

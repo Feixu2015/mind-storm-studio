@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { AI_MODEL } from "../_shared/model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -7,7 +8,6 @@ const corsHeaders = {
 };
 
 const AI_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
-const MODEL = "google/gemini-3.8-flash";
 const MAX_TOOL_ROUNDS = 10;
 
 // ---------- Tool: DuckDuckGo Web Search (free, no API key) ----------
@@ -153,7 +153,7 @@ serve(async (req) => {
           for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
             const isLastRound = round === MAX_TOOL_ROUNDS;
             const body: any = {
-              model: MODEL,
+              model: AI_MODEL,
               messages,
               stream: true,
             };

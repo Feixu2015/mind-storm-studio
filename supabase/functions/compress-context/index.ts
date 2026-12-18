@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { AI_MODEL } from "../_shared/model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -52,7 +53,7 @@ ${content}
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "google/gemini-3.8-flash",
+          model: AI_MODEL,
           messages: [{ role: "user", content: prompt }],
         }),
       }

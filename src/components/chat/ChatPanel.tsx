@@ -93,7 +93,7 @@ export default function ChatPanel({
 
   const estimateTokenUsage = useCallback(() => {
     let totalChars = 0;
-    const totalTokens = 1_000_000; // Gemini 3.5 Flash 上下文窗口：1M tokens
+    const totalTokens = 1_000_000; // 上下文窗口预算：1M tokens（仅用于状态条占用估算）
     
     if (node.compressed_context && node.original_message_count !== undefined) {
       // 有压缩上下文时，只计算压缩内容 + 压缩后的新消息
